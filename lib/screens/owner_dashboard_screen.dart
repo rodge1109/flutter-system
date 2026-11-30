@@ -35,11 +35,12 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     String s = dateRaw.toString().trim();
     if (s.isEmpty) return DateTime.now();
     try {
-      String clean = s.replaceAll(RegExp(r'Z$|[+-]\d{2}:?\d{2}$'), '');
-      return DateTime.parse(clean);
+      DateTime dt = DateTime.parse(s);
+      return dt.toLocal();
     } catch (_) {
       try {
-        return DateTime.parse(s);
+        String clean = s.replaceAll(RegExp(r'Z$|[+-]\d{2}:?\d{2}$'), '');
+        return DateTime.parse(clean);
       } catch (_) {
         return DateTime.now();
       }
@@ -421,10 +422,14 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
   List<dynamic> _getBookingsForDay(DateTime day) {
     return _allBookings.where((b) {
-      if (b['appointment_date'] == null) return false;
-      String dateString = b['appointment_date'].toString().substring(0, 10);
-      DateTime localDate = DateTime.parse('$dateString 00:00:00');
-      return isSameDay(localDate, day);
+      final rawDate = b['appointment_date'] ?? b['preferred_date'] ?? b['date'];
+      if (rawDate == null) return false;
+      try {
+        DateTime localDate = _parseDateStandard(rawDate);
+        return isSameDay(localDate, day);
+      } catch (_) {
+        return false;
+      }
     }).toList();
   }
 
@@ -631,35 +636,49 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                               ],
                             ),
                           ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
+                          InkWell(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => EarningsScreen(ownerEmail: _userEmail),
+                                ),
+                              );
+                            },
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        'Earnings this Month',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppColors.richBlack,
+                                        ),
+                                      ),
+                                      SizedBox(width: 4),
+                                      Icon(Icons.arrow_forward_ios, size: 10, color: AppColors.richBlack),
+                                    ],
+                                  ),
+                                  SizedBox(height: 2),
                                   Text(
-                                    'Earnings this Month',
+                                    '₱${_calculateMonthlyEarnings()}',
                                     style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.richBlack,
+                                      fontFamily: 'Poppins',
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.primaryGreen,
                                     ),
                                   ),
-                                  SizedBox(width: 4),
-                                  Icon(Icons.arrow_forward_ios, size: 10, color: AppColors.richBlack),
                                 ],
                               ),
-                              SizedBox(height: 2),
-                              Text(
-                                'P${_calculateMonthlyEarnings()}',
-                                style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.primaryGreen,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ],
                       ),
@@ -845,21 +864,155 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   String _calculateMonthlyEarnings() {
-    double total = 0.0;
+    final now = DateTime.now();
+    // Default to viewing month or current month
+    int targetYear = _focusedDay.year;
+    int targetMonth = _focusedDay.month;
+    // If user tapped a trailing or leading day on the calendar grid, keep current month
+    if (_focusedDay.day <= 7 && now.month != _focusedDay.month && now.year == _focusedDay.year) {
+      targetMonth = now.month;
+      targetYear = now.year;
+    }
+
+    Map<String, Map<String, dynamic>> sessionMap = {};
+
     for (var b in _allBookings) {
-      if (b['status'] == 'blocked' || b['status'] == 'cancelled') continue;
-      if (b['appointment_date'] != null) {
-        try {
-          final dateStr = b['appointment_date'].toString().substring(0, 10);
-          final date = DateTime.parse(dateStr);
-          if (date.year == _focusedDay.year && date.month == _focusedDay.month) {
-            final amount = double.tryParse(b['total_amount']?.toString() ?? '0') ?? 0.0;
-            total += amount;
-          }
-        } catch (e) {}
+      final status = (b['status'] ?? '').toString().toLowerCase().trim();
+      if (status == 'cancelled' || status == 'rejected') continue;
+
+      final rawDate = b['appointment_date'] ?? b['preferred_date'] ?? b['date'];
+      if (rawDate == null) continue;
+
+      DateTime date;
+      try {
+        date = _parseDateStandard(rawDate);
+      } catch (_) {
+        continue;
+      }
+
+      if (date.year != targetYear || date.month != targetMonth) continue;
+
+      String player = (b['player_name'] ?? b['full_name'] ?? 'Player').toString().trim();
+      String court = (b['court_name'] ?? b['venue_name'] ?? b['service_type'] ?? 'Court').toString().trim();
+      String createdAt = (b['created_at'] ?? '').toString().trim();
+      String createdMinute = createdAt.length >= 16 ? createdAt.substring(0, 16) : createdAt;
+      String sessionKey = '${player}_${court}_${date.year}-${date.month}-${date.day}_$createdMinute';
+
+      if (!sessionMap.containsKey(sessionKey)) {
+        sessionMap[sessionKey] = {
+          'courtAmount': 0.0,
+          'time_list': <String>[],
+          'status': b['status'],
+          'payment_method': b['payment_method'],
+          'booking_type': b['booking_type'],
+          'player_name': player,
+        };
+      }
+
+      double slotAmount = 0.0;
+      if (b['total_amount'] != null) {
+        slotAmount = (b['total_amount'] is num)
+            ? (b['total_amount'] as num).toDouble()
+            : (double.tryParse(b['total_amount'].toString()) ?? 0.0);
+      } else if (b['amount'] != null) {
+        slotAmount = (b['amount'] is num)
+            ? (b['amount'] as num).toDouble()
+            : (double.tryParse(b['amount'].toString()) ?? 0.0);
+      }
+
+      sessionMap[sessionKey]!['courtAmount'] = (sessionMap[sessionKey]!['courtAmount'] as double) + slotAmount;
+
+      String slotTime = (b['preferred_time'] ?? b['appointment_time'] ?? '').toString().trim();
+      if (slotTime.isNotEmpty && !(sessionMap[sessionKey]!['time_list'] as List<String>).contains(slotTime)) {
+        (sessionMap[sessionKey]!['time_list'] as List<String>).add(slotTime);
       }
     }
-    return total.toStringAsFixed(2);
+
+    double totalNet = 0.0;
+    for (var session in sessionMap.values) {
+      final bType = (session['booking_type'] ?? '').toString().toLowerCase().trim();
+      final status = (session['status'] ?? '').toString().toLowerCase().trim();
+      final pName = (session['player_name'] ?? '').toString().toLowerCase().trim();
+      final pMethod = (session['payment_method'] ?? '').toString().toLowerCase().trim();
+
+      bool isOfflineBlock = status == 'blocked' ||
+          status.contains('block') ||
+          status.contains('maintenance') ||
+          bType == 'owner_block' ||
+          bType.contains('offline') ||
+          bType.contains('block') ||
+          bType.contains('maintenance') ||
+          bType.contains('walk') ||
+          pName.contains('offline') ||
+          pName.contains('maintenance') ||
+          pName.contains('block') ||
+          pMethod == 'cash' ||
+          pMethod == 'offline';
+
+      if (isOfflineBlock) continue;
+
+      List<String> times = List<String>.from(session['time_list']);
+      int hours = times.isNotEmpty ? times.length : 1;
+      double fee = (hours / 5.0).ceil() * 15.0;
+      double courtAmount = session['courtAmount'] as double;
+
+      double net = courtAmount > fee ? courtAmount - fee : courtAmount;
+      totalNet += net;
+    }
+
+    // Fallback: if zero in target month but current month has earnings, show current month
+    if (totalNet == 0.0 && targetMonth != now.month) {
+      double nowNet = 0.0;
+      Map<String, Map<String, dynamic>> nowSessionMap = {};
+      for (var b in _allBookings) {
+        final status = (b['status'] ?? '').toString().toLowerCase().trim();
+        if (status == 'cancelled' || status == 'rejected') continue;
+        final rawDate = b['appointment_date'] ?? b['preferred_date'] ?? b['date'];
+        if (rawDate == null) continue;
+        DateTime date;
+        try { date = _parseDateStandard(rawDate); } catch (_) { continue; }
+        if (date.year != now.year || date.month != now.month) continue;
+        String player = (b['player_name'] ?? b['full_name'] ?? 'Player').toString().trim();
+        String court = (b['court_name'] ?? b['venue_name'] ?? b['service_type'] ?? 'Court').toString().trim();
+        String createdAt = (b['created_at'] ?? '').toString().trim();
+        String createdMinute = createdAt.length >= 16 ? createdAt.substring(0, 16) : createdAt;
+        String sessionKey = '${player}_${court}_${date.year}-${date.month}-${date.day}_$createdMinute';
+        if (!nowSessionMap.containsKey(sessionKey)) {
+          nowSessionMap[sessionKey] = {
+            'courtAmount': 0.0,
+            'time_list': <String>[],
+            'status': b['status'],
+            'payment_method': b['payment_method'],
+            'booking_type': b['booking_type'],
+            'player_name': player,
+          };
+        }
+        double slotAmount = 0.0;
+        if (b['total_amount'] != null) {
+          slotAmount = (b['total_amount'] is num) ? (b['total_amount'] as num).toDouble() : (double.tryParse(b['total_amount'].toString()) ?? 0.0);
+        } else if (b['amount'] != null) {
+          slotAmount = (b['amount'] is num) ? (b['amount'] as num).toDouble() : (double.tryParse(b['amount'].toString()) ?? 0.0);
+        }
+        nowSessionMap[sessionKey]!['courtAmount'] = (nowSessionMap[sessionKey]!['courtAmount'] as double) + slotAmount;
+        String slotTime = (b['preferred_time'] ?? b['appointment_time'] ?? '').toString().trim();
+        if (slotTime.isNotEmpty && !(nowSessionMap[sessionKey]!['time_list'] as List<String>).contains(slotTime)) {
+          nowSessionMap[sessionKey]!['time_list'].add(slotTime);
+        }
+      }
+      for (var s in nowSessionMap.values) {
+        final status = (s['status'] ?? '').toString().toLowerCase().trim();
+        final pMethod = (s['payment_method'] ?? '').toString().toLowerCase().trim();
+        if (status == 'blocked' || pMethod == 'cash' || pMethod == 'offline') continue;
+        List<String> times = List<String>.from(s['time_list']);
+        int hours = times.isNotEmpty ? times.length : 1;
+        double fee = (hours / 5.0).ceil() * 15.0;
+        double courtAmount = s['courtAmount'] as double;
+        nowNet += (courtAmount > fee ? courtAmount - fee : courtAmount);
+      }
+      if (nowNet > 0.0) return nowNet.toStringAsFixed(2);
+    }
+
+    return totalNet.toStringAsFixed(2);
   }
 
   Widget _buildCalendarView() {

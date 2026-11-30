@@ -979,9 +979,11 @@ class ApiService {
 
   Future<List<dynamic>> fetchOwnerBookingsAPI(String email) async {
     try {
+      final cleanEmail = email.trim();
+      final t = DateTime.now().millisecondsSinceEpoch;
       final response = await http
-          .get(Uri.parse('$baseUrl/owner/bookings/${Uri.encodeComponent(email)}'))
-          .timeout(const Duration(seconds: 8));
+          .get(Uri.parse('$baseUrl/owner/bookings/${Uri.encodeComponent(cleanEmail)}?t=$t'))
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         if (data['success'] == true) {

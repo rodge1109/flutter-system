@@ -327,6 +327,7 @@ class _SuperDashboardScreenState extends State<SuperDashboardScreen> {
 
     String venueName = (b['court_name'] ?? b['venue_name'] ?? b['service_type'] ?? '').toString().trim().toLowerCase();
     String ownerEmail = (b['owner_email'] ?? b['court_owner'] ?? b['owner'] ?? '').toString().trim().toLowerCase();
+    String specId = (b['specialist_id'] ?? '').toString().trim();
 
     String targetVenue = _selectedVenueKey;
     String targetEmail = '';
@@ -338,31 +339,39 @@ class _SuperDashboardScreenState extends State<SuperDashboardScreen> {
       targetVenue = _selectedVenueKey.trim().toLowerCase();
     }
 
-    // 1. If target email matches owner email -> TRUE!
+    String cleanTargetVenue = targetVenue.replaceAll(RegExp(r'\s*\([^)]*\)'), '').split('-')[0].trim();
+
+    // 1. Check against registered courts metadata (_allCourts)
+    for (var c in _allCourts) {
+      String cId = (c['id'] ?? '').toString().trim();
+      String cName = (c['name'] ?? '').toString().trim().toLowerCase();
+      String cVenue = (c['venue_name'] ?? c['venue'] ?? '').toString().trim().toLowerCase();
+      String cEmail = (c['owner_email'] ?? c['ownerEmail'] ?? '').toString().trim().toLowerCase();
+      String cleanCVenue = cVenue.replaceAll(RegExp(r'\s*\([^)]*\)'), '').split('-')[0].trim();
+
+      bool courtMatchesBooking = (specId.isNotEmpty && specId == cId) ||
+          (cName.isNotEmpty && (venueName == cName || venueName.contains(cName) || cName.contains(venueName)));
+
+      if (courtMatchesBooking) {
+        if (targetEmail.isNotEmpty && cEmail.isNotEmpty && targetEmail == cEmail) return true;
+        if (cleanTargetVenue.isNotEmpty && (cVenue == targetVenue || cleanCVenue == cleanTargetVenue || cVenue.contains(cleanTargetVenue) || cleanTargetVenue.contains(cleanCVenue))) return true;
+      }
+    }
+
+    // 2. Direct email match
     if (targetEmail.isNotEmpty && ownerEmail.isNotEmpty && targetEmail == ownerEmail) {
       return true;
     }
 
-    // 2. If target email is specified but owner email exists and is different -> FALSE
-    if (targetEmail.isNotEmpty && ownerEmail.isNotEmpty && targetEmail != ownerEmail) {
-      return false;
-    }
-
-    // 3. Match venue names flexibly
+    // 3. Direct venue name match
     if (venueName.isNotEmpty && targetVenue.isNotEmpty) {
       String cleanVenueName = venueName.replaceAll(RegExp(r'\s*\([^)]*\)'), '').split('-')[0].trim();
-      String cleanTargetVenue = targetVenue.replaceAll(RegExp(r'\s*\([^)]*\)'), '').split('-')[0].trim();
-
       if (venueName == targetVenue ||
           cleanVenueName == cleanTargetVenue ||
           venueName.contains(cleanTargetVenue) ||
           cleanTargetVenue.contains(cleanVenueName)) {
         return true;
       }
-    }
-
-    if (targetEmail.isNotEmpty && (ownerEmail.isEmpty || ownerEmail == targetEmail)) {
-      return true;
     }
 
     return false;
