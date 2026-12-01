@@ -1239,12 +1239,18 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 itemBuilder: (context, index) {
                   final court = _myCourts[index];
                   final String surface = court['description'] ?? 'Standard Surface';
+                  final bool isCourtActive = court['active'] != false &&
+                      court['active'] != 'false' &&
+                      court['active'] != 0;
                   return Card(
                     margin: EdgeInsets.zero,
-                    elevation: 1.5,
+                    elevation: isCourtActive ? 1.5 : 0.5,
+                    color: isCourtActive ? AppColors.softWhite : Colors.grey.shade100,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
-                      side: BorderSide.none,
+                      side: isCourtActive
+                          ? BorderSide.none
+                          : BorderSide(color: Colors.orange.shade300, width: 1.2),
                     ),
                     child: InkWell(
                       onTap: () {
@@ -1273,7 +1279,12 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                                     children: [
                                       Text(
                                         court['name'] ?? 'Unnamed', 
-                                        style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.w700, fontSize: 15),
+                                        style: TextStyle(
+                                          fontFamily: 'Poppins',
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 15,
+                                          color: isCourtActive ? AppColors.richBlack : Colors.grey.shade600,
+                                        ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -1305,6 +1316,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                                       if (result == true) {
                                         _fetchCourts(_userEmail);
                                       }
+                                    } else if (value == 'toggle_active') {
+                                      _confirmToggleCourtActive(court, !isCourtActive);
                                     } else if (value == 'delete') {
                                       _confirmDeleteCourt(court);
                                     }
@@ -1317,6 +1330,29 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                                           Icon(Icons.edit, size: 16, color: Colors.blue),
                                           SizedBox(width: 8),
                                           Text('Edit', style: TextStyle(fontSize: 13)),
+                                        ],
+                                      ),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'toggle_active',
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            isCourtActive
+                                                ? Icons.pause_circle_outline
+                                                : Icons.play_circle_outline,
+                                            size: 16,
+                                            color: isCourtActive ? Colors.orange.shade800 : Colors.green.shade700,
+                                          ),
+                                          SizedBox(width: 8),
+                                          Text(
+                                            isCourtActive ? 'Deactivate' : 'Reactivate',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: isCourtActive ? Colors.orange.shade800 : Colors.green.shade700,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -1337,26 +1373,57 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                             SizedBox(height: 6),
                             Expanded(
                               child: Center(
-                                child: AspectRatio(
-                                  aspectRatio: 0.75,
-                                  child: CustomPaint(
-                                    painter: PickleballCourtTopViewPainter(
-                                      courtColor: surface.toLowerCase().contains('sand')
-                                          ? Color(0xFF0D9488)
-                                          : Color(0xFF1D4ED8),
-                                      kitchenColor: Color(0xFF38BDF8),
-                                      apronColor: surface.toLowerCase().contains('sand')
-                                          ? Color(0xFF134E4A)
-                                          : Color(0xFF1E3A8A),
+                                child: Opacity(
+                                  opacity: isCourtActive ? 1.0 : 0.4,
+                                  child: AspectRatio(
+                                    aspectRatio: 0.75,
+                                    child: CustomPaint(
+                                      painter: PickleballCourtTopViewPainter(
+                                        courtColor: surface.toLowerCase().contains('sand')
+                                            ? Color(0xFF0D9488)
+                                            : Color(0xFF1D4ED8),
+                                        kitchenColor: Color(0xFF38BDF8),
+                                        apronColor: surface.toLowerCase().contains('sand')
+                                            ? Color(0xFF134E4A)
+                                            : Color(0xFF1E3A8A),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                             SizedBox(height: 6),
-                            Text(
-                              'P${court['base_price']}/hr', 
-                              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green.shade700, fontSize: 13)
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '₱${court['base_price']}/hr',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: isCourtActive ? Colors.green.shade700 : Colors.grey.shade600,
+                                      fontSize: 12,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (!isCourtActive)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                    decoration: BoxDecoration(
+                                      color: Colors.orange.shade700,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: const Text(
+                                      'INACTIVE',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 8,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                         ),
@@ -1367,6 +1434,68 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               ),
       ],
     );
+  }
+
+  Future<void> _confirmToggleCourtActive(Map<String, dynamic> court, bool activate) async {
+    final courtName = court['name'] ?? 'Court';
+    final bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(activate ? 'Reactivate Court' : 'Deactivate Court'),
+        content: Text(
+          activate
+              ? 'Reactivate "$courtName"? Players will be able to see and book this court again.'
+              : 'Temporarily deactivate "$courtName"? Players will not be able to see or book this court until you reactivate it. Your court details and existing bookings will be preserved.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text('Cancel', style: TextStyle(color: Colors.grey.shade700)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: activate ? AppColors.primaryGreen : Colors.orange.shade800,
+              foregroundColor: Colors.white,
+            ),
+            child: Text(activate ? 'Reactivate' : 'Deactivate'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    final success = await _apiService.toggleCourtActiveStatus(court['id'], activate);
+    if (!mounted) return;
+
+    if (success) {
+      setState(() {
+        court['active'] = activate;
+      });
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('owner_cached_courts_$_userEmail', json.encode(_myCourts));
+      } catch (_) {}
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            activate
+                ? '"$courtName" is now active and visible to players.'
+                : '"$courtName" has been deactivated and hidden from players.',
+          ),
+          backgroundColor: activate ? AppColors.primaryGreen : Colors.orange.shade800,
+        ),
+      );
+      _fetchCourts(_userEmail);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to ${activate ? 'reactivate' : 'deactivate'} "$courtName". Please try again.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   Future<void> _confirmDeleteCourt(Map<String, dynamic> court) async {

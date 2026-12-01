@@ -1154,6 +1154,26 @@ class ApiService {
     }
   }
 
+  Future<bool> toggleCourtActiveStatus(dynamic courtId, bool isActive) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/courts/$courtId/toggle-active'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({'active': isActive, 'isActive': isActive}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        return data['success'] == true;
+      }
+      return false;
+    } catch (e) {
+      print('Toggle court active status error: $e');
+      return false;
+    }
+  }
+
   Future<List<dynamic>> fetchOwnerCourts(String email) async {
     try {
       final cleanEmail = email.trim();
