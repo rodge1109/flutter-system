@@ -767,6 +767,8 @@ class ApiService {
           final List<dynamic> available = data['availableSlots'] ?? [];
           final List<dynamic> booked = data['bookedSlots'] ?? [];
           final List<dynamic> blocked = data['blockedSlots'] ?? [];
+          final List<dynamic> offline = data['offlineSlots'] ?? [];
+          final List<dynamic> maintenance = data['maintenanceSlots'] ?? [];
           List<String> held = (data['heldSlots'] as List<dynamic>?)?.map((s) => s.toString()).toList() ?? [];
 
           // Fallback to Supabase RPC get_held_slots if server response did not include heldSlots yet
@@ -798,13 +800,15 @@ class ApiService {
             'bookedSlots': booked.map((s) => s.toString()).toList(),
             'heldSlots': held,
             'blockedSlots': blocked.map((s) => s.toString()).toList(),
+            'offlineSlots': offline.map((s) => s.toString()).toList(),
+            'maintenanceSlots': maintenance.map((s) => s.toString()).toList(),
           };
         }
       }
-      return {'availableSlots': [], 'bookedSlots': [], 'heldSlots': [], 'blockedSlots': []};
+      return {'availableSlots': [], 'bookedSlots': [], 'heldSlots': [], 'blockedSlots': [], 'offlineSlots': [], 'maintenanceSlots': []};
     } catch (e) {
       print('Error fetching slots: $e');
-      return {'availableSlots': [], 'bookedSlots': [], 'heldSlots': [], 'blockedSlots': []};
+      return {'availableSlots': [], 'bookedSlots': [], 'heldSlots': [], 'blockedSlots': [], 'offlineSlots': [], 'maintenanceSlots': []};
     }
   }
 
@@ -997,7 +1001,7 @@ class ApiService {
     }
   }
 
-  Future<bool> blockCourtSlot(String ownerEmail, String courtName, String date, String time, {String? playerName}) async {
+  Future<bool> blockCourtSlot(String ownerEmail, String courtName, String date, String time, {String? playerName, String? blockReason}) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/owner/slots/block'),
@@ -1008,6 +1012,7 @@ class ApiService {
           'date': date,
           'time': time,
           'playerName': playerName ?? '',
+          'blockReason': blockReason ?? '',
         }),
       );
       final data = json.decode(response.body);
@@ -1151,9 +1156,10 @@ class ApiService {
 
   Future<List<dynamic>> fetchOwnerCourts(String email) async {
     try {
+      final cleanEmail = email.trim();
       final response = await http
-          .get(Uri.parse('$baseUrl/courts/${Uri.encodeComponent(email)}?t=${DateTime.now().millisecondsSinceEpoch}'))
-          .timeout(const Duration(seconds: 8));
+          .get(Uri.parse('$baseUrl/courts/${Uri.encodeComponent(cleanEmail)}?t=${DateTime.now().millisecondsSinceEpoch}'))
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         if (data['success'] == true) {
@@ -1672,10 +1678,13 @@ class ApiService {
 
       try {
         final courtsResponse = await http
-            .get(Uri.parse('$baseUrl/raw-services?t=$t'))
-            .timeout(const Duration(seconds: 5));
+            .get(Uri.parse('$baseUrl/booking-services?t=$t'))
+            .timeout(const Duration(seconds: 10));
         if (courtsResponse.statusCode == 200) {
-          final List rawCourts = json.decode(courtsResponse.body);
+          final decoded = json.decode(courtsResponse.body);
+          final List rawCourts = decoded is List
+              ? decoded
+              : (decoded is Map && decoded['services'] is List ? decoded['services'] : []);
           for (var c in rawCourts) {
             final email = (c['owner_email'] ?? c['ownerEmail'] ?? '').toString().toLowerCase().trim();
             if (email.isNotEmpty) {
@@ -1691,7 +1700,7 @@ class ApiService {
       try {
         final response = await http
             .get(Uri.parse('$baseUrl/admin/all-bookings?t=$t'))
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 15));
 
         if (response.statusCode == 200) {
           final data = json.decode(response.body);

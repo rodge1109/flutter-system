@@ -230,17 +230,6 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         _lastNotificationId = notifications.first['id'] ?? 0;
       }
 
-      // Save to SharedPreferences for next fast launch
-      final prefs = await SharedPreferences.getInstance();
-      if (freshBookings.isNotEmpty) {
-        await prefs.setString('owner_cached_bookings_$_userEmail', json.encode(freshBookings));
-      }
-      if (freshCourts.isNotEmpty) {
-        await prefs.setString('owner_cached_courts_$_userEmail', json.encode(freshCourts));
-      }
-      await prefs.setInt('owner_cached_unread_notifs_$_userEmail', unreadNotifs);
-      await prefs.setInt('owner_cached_unread_msgs_$_userEmail', unreadMsgs);
-
       setState(() {
         if (freshBookings.isNotEmpty || _allBookings.isEmpty) {
           _allBookings = freshBookings;
@@ -252,6 +241,24 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         _unreadMessageCount = unreadMsgs;
         _isLoading = false;
       });
+
+      // Save to SharedPreferences for next fast launch (safe against web localStorage quota limits)
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (freshCourts.isNotEmpty) {
+          await prefs.setString('owner_cached_courts_$_userEmail', json.encode(freshCourts));
+        }
+        await prefs.setInt('owner_cached_unread_notifs_$_userEmail', unreadNotifs);
+        await prefs.setInt('owner_cached_unread_msgs_$_userEmail', unreadMsgs);
+        if (freshBookings.isNotEmpty) {
+          final encodedBookings = json.encode(freshBookings);
+          if (encodedBookings.length < 1500000) {
+            await prefs.setString('owner_cached_bookings_$_userEmail', encodedBookings);
+          }
+        }
+      } catch (cacheErr) {
+        debugPrint('Owner dashboard cache write skipped: $cacheErr');
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -865,14 +872,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
   String _calculateMonthlyEarnings() {
     final now = DateTime.now();
-    // Default to viewing month or current month
     int targetYear = _focusedDay.year;
     int targetMonth = _focusedDay.month;
-    // If user tapped a trailing or leading day on the calendar grid, keep current month
-    if (_focusedDay.day <= 7 && now.month != _focusedDay.month && now.year == _focusedDay.year) {
-      targetMonth = now.month;
-      targetYear = now.year;
-    }
 
     Map<String, Map<String, dynamic>> sessionMap = {};
 

@@ -58,6 +58,7 @@ class _BookingScreenState extends State<BookingScreen> {
   List<String> _bookedSlots = [];
   Map<String, List<String>> _courtBookedSlots = {};
   Map<String, List<String>> _courtHeldSlots = {};
+  Map<String, List<String>> _courtMaintenanceSlots = {};
   bool _isLoadingSlots = false;
   String _selectedCategory = 'All';
   Set<int> _expandedCourtIds = {};
@@ -657,14 +658,17 @@ class _BookingScreenState extends State<BookingScreen> {
     
     Map<String, List<String>> courtBookings = {};
     Map<String, List<String>> courtHolds = {};
+    Map<String, List<String>> courtMaintenance = {};
     
     for (var service in _services) {
       final result = await _apiService.fetchAvailableSlots(dateStr, service.name);
       final List<String> booked = (result['bookedSlots'] ?? []).map<String>((s) => s.toString()).toList();
       final List<String> held = (result['heldSlots'] ?? []).map<String>((s) => s.toString()).toList();
       final List<String> blocked = (result['blockedSlots'] ?? []).map<String>((s) => s.toString()).toList();
+      final List<String> maintenance = (result['maintenanceSlots'] ?? []).map<String>((s) => s.toString()).toList();
       courtBookings[service.name] = [...booked, ...blocked];
       courtHolds[service.name] = held;
+      courtMaintenance[service.name] = maintenance;
     }
 
     if (preserveCurrentSelection && _selectedTimes.isNotEmpty) {
@@ -688,6 +692,7 @@ class _BookingScreenState extends State<BookingScreen> {
     setState(() {
       _courtBookedSlots = courtBookings;
       _courtHeldSlots = courtHolds;
+      _courtMaintenanceSlots = courtMaintenance;
       
       // We still update a unified _bookedSlots for legacy compatibility if needed
       List<String> allBooked = [];
@@ -2429,6 +2434,8 @@ class _BookingScreenState extends State<BookingScreen> {
                                 .any((bTime) => _normalizeTime(bTime) == _normalizeTime(time) || bTime.trim() == time.trim());
                             final isHeld = (_courtHeldSlots[court.name] ?? _courtHeldSlots[court.venueName] ?? [])
                                 .any((hTime) => _normalizeTime(hTime) == _normalizeTime(time) || hTime.trim() == time.trim());
+                            final isOutOfOrder = (_courtMaintenanceSlots[court.name] ?? _courtMaintenanceSlots[court.venueName] ?? [])
+                                .any((mTime) => _normalizeTime(mTime) == _normalizeTime(time) || mTime.trim() == time.trim());
 
                             bool isPast = false;
                             bool isOutsideHours = false;
@@ -2574,11 +2581,15 @@ class _BookingScreenState extends State<BookingScreen> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          isOutsideHours ? 'CLOSED' : (isPast ? 'PASSED' : (isHeld ? 'On Hold' : (isBooked ? 'Booked' : _getPriceForTime(time, service: court)))),
+                                          isOutsideHours ? 'CLOSED' : (isPast ? 'PASSED' : (isHeld ? 'On Hold' : (isOutOfOrder ? 'Out of Order' : (isBooked ? 'Booked' : _getPriceForTime(time, service: court))))),
                                           style: TextStyle(
-                                            color: isSelected ? AppColors.softWhite.withOpacity(0.90) : (isDisabled ? Colors.grey.shade500 : AppColors.richBlack),
+                                            color: isSelected
+                                                ? AppColors.softWhite.withOpacity(0.90)
+                                                : (isOutOfOrder
+                                                    ? Colors.orange.shade700
+                                                    : (isDisabled ? Colors.grey.shade500 : AppColors.richBlack)),
                                             fontWeight: FontWeight.bold,
-                                            fontSize: (isBooked || isHeld || isOutsideHours) ? 9 : 10,
+                                            fontSize: (isBooked || isHeld || isOutOfOrder || isOutsideHours) ? 9 : 10,
                                           ),
                                         ),
                                       ],

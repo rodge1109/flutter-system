@@ -291,10 +291,18 @@ class _SuperDashboardScreenState extends State<SuperDashboardScreen> {
 
       if (fetchedBookings.isNotEmpty) {
         _allBookings = fetchedBookings;
-        await prefs.setString('super_admin_cached_bookings', json.encode(fetchedBookings));
       }
-      
+
       _allCourts = rawServices;
+
+      if (fetchedBookings.isNotEmpty) {
+        try {
+          final encodedBookings = json.encode(fetchedBookings);
+          if (encodedBookings.length < 1500000) {
+            await prefs.setString('super_admin_cached_bookings', encodedBookings);
+          }
+        } catch (_) {}
+      }
 
       // Fetch member loyalty customers across all registered court owners
       Set<String> ownerEmails = rawServices
