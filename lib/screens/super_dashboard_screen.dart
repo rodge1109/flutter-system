@@ -388,8 +388,9 @@ class _SuperDashboardScreenState extends State<SuperDashboardScreen> {
   // Filter Bookings by Selected Venue Dropdown, Status, and Search Query
   List<dynamic> _getFilteredBookings() {
     return _allBookings.where((b) {
-      final status = (b['status'] ?? '').toString().toLowerCase();
-      if (status == 'cancelled' || status == 'blocked' || status == 'rejected') return false;
+      final status = (b['status'] ?? '').toString().toLowerCase().trim();
+      final pName = (b['player_name'] ?? b['full_name'] ?? '').toString().toLowerCase().trim();
+      if (status == 'cancelled' || status == 'blocked' || status == 'rejected' || status == 'held' || pName == 'temporary hold') return false;
 
       // Status Filter
       if (_selectedStatus != 'ALL') {

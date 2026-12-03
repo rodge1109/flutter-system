@@ -35,16 +35,22 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     String s = dateRaw.toString().trim();
     if (s.isEmpty) return DateTime.now();
     try {
-      DateTime dt = DateTime.parse(s);
-      return dt.toLocal();
+      String clean = s.replaceAll(RegExp(r'Z$|[+-]\d{2}:?\d{2}$'), '');
+      return DateTime.parse(clean);
     } catch (_) {
       try {
-        String clean = s.replaceAll(RegExp(r'Z$|[+-]\d{2}:?\d{2}$'), '');
-        return DateTime.parse(clean);
+        return DateTime.parse(s);
       } catch (_) {
         return DateTime.now();
       }
     }
+  }
+
+  bool _isTemporaryHoldBooking(dynamic b) {
+    if (b is! Map) return false;
+    final status = (b['status'] ?? '').toString().trim().toLowerCase();
+    final name = (b['full_name'] ?? b['player_name'] ?? '').toString().trim().toLowerCase();
+    return status == 'held' || name == 'temporary hold';
   }
 
   String _formatDateCreated(dynamic rawCreatedAt) {
@@ -174,7 +180,9 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
       if (cachedBookingsStr != null) {
         try {
-          cachedBookings = json.decode(cachedBookingsStr);
+          cachedBookings = (json.decode(cachedBookingsStr) as List)
+              .where((b) => !_isTemporaryHoldBooking(b))
+              .toList();
         } catch (_) {}
       }
       if (cachedCourtsStr != null) {
@@ -220,7 +228,9 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
       if (!mounted) return;
 
-      final freshBookings = results[0] as List<dynamic>;
+      final freshBookings = (results[0] as List<dynamic>)
+          .where((b) => !_isTemporaryHoldBooking(b))
+          .toList();
       final freshCourts = results[1] as List<dynamic>;
       final notifications = results[2] as List<dynamic>;
       final unreadMsgs = results[3] as int;
@@ -413,7 +423,9 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   }
 
   Future<void> _fetchOwnerBookings(String email) async {
-    final bookings = await _apiService.fetchOwnerBookingsAPI(email);
+    final bookings = (await _apiService.fetchOwnerBookingsAPI(email))
+        .where((b) => !_isTemporaryHoldBooking(b))
+        .toList();
     setState(() {
       _allBookings = bookings;
       _isLoading = false;
