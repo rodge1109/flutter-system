@@ -2465,27 +2465,29 @@ class _BookingScreenState extends State<BookingScreen> {
                               }
                             }
 
-                            if (court.openTime != null && court.openTime.toString().trim().isNotEmpty) {
-                              int openHour = parseHourValue(court.openTime, 0);
-                              if (slotHour < openHour) isOutsideHours = true;
-                            }
-                            if (court.closeTime != null && court.closeTime.toString().trim().isNotEmpty) {
-                              int closeHour = parseHourValue(court.closeTime, 24);
-                              if (court.closeTime.toString().contains(':')) {
+                            final bool hasOpen = court.openTime != null && court.openTime.toString().trim().isNotEmpty;
+                            final bool hasClose = court.closeTime != null && court.closeTime.toString().trim().isNotEmpty;
+                            if (hasOpen || hasClose) {
+                              final int openHour = hasOpen ? parseHourValue(court.openTime, 0) : 0;
+                              int closeHour = hasClose ? parseHourValue(court.closeTime, 24) : 24;
+                              if (hasClose && court.closeTime.toString().contains(':')) {
                                 final parts = court.closeTime.toString().split(':');
                                 if (parts.length >= 2) {
                                   int min = int.tryParse(parts[1].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
                                   if (min > 0 && closeHour < 24) closeHour += 1;
                                 }
                               }
-                              if (closeHour == 0) closeHour = 24;
-                              int openHour = parseHourValue(court.openTime, 0);
+                              if (hasClose && closeHour == 0) closeHour = 24;
 
                               if (closeHour > openHour) {
-                                if (slotHour >= closeHour) isOutsideHours = true;
+                                if (slotHour < openHour || slotHour >= closeHour) {
+                                  isOutsideHours = true;
+                                }
                               } else if (closeHour < openHour) {
-                                // Overnight operating hours
-                                if (slotHour < openHour && slotHour >= closeHour) isOutsideHours = true;
+                                // Overnight operating hours (e.g. 08:00 - 01:00)
+                                if (slotHour < openHour && slotHour >= closeHour) {
+                                  isOutsideHours = true;
+                                }
                               }
                             }
 
