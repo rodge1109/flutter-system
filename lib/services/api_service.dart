@@ -6,6 +6,7 @@ import '../models/service_model.dart';
 import '../models/customer_model.dart';
 import '../models/loyalty_settings_model.dart';
 import '../models/ledger_entry_model.dart';
+import '../models/coach_model.dart';
 
 class ApiService {
   static String get baseUrl {
@@ -309,6 +310,8 @@ class ApiService {
   }
 
 
+  String? lastHoldError;
+
   Future<String?> holdSlots({
     required String dateStr,
     required List<String> times,
@@ -316,6 +319,7 @@ class ApiService {
     required String email,
     String? previousHoldToken,
   }) async {
+    lastHoldError = null;
     try {
       String userEmail = email.trim();
       final prefs = await SharedPreferences.getInstance();
@@ -364,6 +368,12 @@ class ApiService {
         if (data['success'] == true) {
           return data['holdToken'];
         }
+        lastHoldError = data['message']?.toString();
+      } else {
+        try {
+          final errData = json.decode(response.body);
+          lastHoldError = errData['message']?.toString();
+        } catch (_) {}
       }
       return null;
     } catch (e) {
@@ -2347,6 +2357,254 @@ class ApiService {
       print('Error fetching booking logs: $e');
     }
     return [];
+  }
+
+  // ==================== COACHES API ====================
+
+  Future<List<CoachModel>> fetchCoaches({String? search}) async {
+    try {
+      final t = DateTime.now().millisecondsSinceEpoch;
+      final params = <String, String>{'t': t.toString()};
+      if (search != null && search.trim().isNotEmpty) {
+        params['search'] = search.trim();
+      }
+      final uri = Uri.parse('$baseUrl/coaches').replace(queryParameters: params);
+      final response = await http.get(uri).timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['coaches'] is List) {
+          return (data['coaches'] as List)
+              .map((e) => CoachModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      }
+    } catch (e) {
+      print('Error fetching coaches: $e');
+    }
+    return [];
+  }
+
+  Future<CoachModel?> fetchCoachBySlug(String slug) async {
+    try {
+      final t = DateTime.now().millisecondsSinceEpoch;
+      final response = await http
+          .get(Uri.parse('$baseUrl/coaches/slug/${Uri.encodeComponent(slug.trim())}?t=$t'))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['coach'] != null) {
+          return CoachModel.fromJson(Map<String, dynamic>.from(data['coach']));
+        }
+      }
+    } catch (e) {
+      print('Error fetching coach by slug: $e');
+    }
+    return null;
+  }
+
+  Future<CoachModel?> fetchCoachByEmail(String email) async {
+    try {
+      final t = DateTime.now().millisecondsSinceEpoch;
+      final response = await http
+          .get(Uri.parse('$baseUrl/coaches/by-email/${Uri.encodeComponent(email.trim())}?t=$t'))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['coach'] != null) {
+          return CoachModel.fromJson(Map<String, dynamic>.from(data['coach']));
+        }
+      }
+    } catch (e) {
+      print('Error fetching coach by email: $e');
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>> applyAsCoach(Map<String, dynamic> payload) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/coaches/apply'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode(payload),
+          )
+          .timeout(const Duration(seconds: 20));
+      return Map<String, dynamic>.from(json.decode(response.body));
+    } catch (e) {
+      return {'success': false, 'message': 'Connection error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> updateCoachProfile(int coachId, Map<String, dynamic> payload) async {
+    try {
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/coaches/$coachId'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode(payload),
+          )
+          .timeout(const Duration(seconds: 20));
+      return Map<String, dynamic>.from(json.decode(response.body));
+    } catch (e) {
+      return {'success': false, 'message': 'Connection error: $e'};
+    }
+  }
+
+  Future<Map<String, List<String>>> fetchCoachAvailableSlots(int coachId, String date) async {
+    try {
+      final t = DateTime.now().millisecondsSinceEpoch;
+      final response = await http
+          .get(Uri.parse('$baseUrl/coaches/$coachId/available-slots?date=$date&t=$t'))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true) {
+          return {
+            'availableSlots': (data['availableSlots'] as List? ?? []).map((e) => e.toString()).toList(),
+            'bookedSlots': (data['bookedSlots'] as List? ?? []).map((e) => e.toString()).toList(),
+            'blockedSlots': (data['blockedSlots'] as List? ?? []).map((e) => e.toString()).toList(),
+            'offlineSlots': (data['offlineSlots'] as List? ?? []).map((e) => e.toString()).toList(),
+            'maintenanceSlots': (data['maintenanceSlots'] as List? ?? []).map((e) => e.toString()).toList(),
+          };
+        }
+      }
+    } catch (e) {
+      print('Error fetching coach slots: $e');
+    }
+    return {'availableSlots': [], 'bookedSlots': [], 'blockedSlots': [], 'offlineSlots': [], 'maintenanceSlots': []};
+  }
+
+  Future<Map<String, dynamic>> bookCoachSession(int coachId, Map<String, dynamic> payload) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/coaches/$coachId/book'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode(payload),
+          )
+          .timeout(const Duration(seconds: 20));
+      return Map<String, dynamic>.from(json.decode(response.body));
+    } catch (e) {
+      return {'success': false, 'message': 'Connection error: $e'};
+    }
+  }
+
+  Future<List<dynamic>> fetchCoachBookings(int coachId) async {
+    try {
+      final t = DateTime.now().millisecondsSinceEpoch;
+      final response = await http
+          .get(Uri.parse('$baseUrl/coaches/$coachId/bookings?t=$t'))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['bookings'] is List) {
+          return data['bookings'];
+        }
+      }
+    } catch (e) {
+      print('Error fetching coach bookings: $e');
+    }
+    return [];
+  }
+
+  Future<bool> blockCoachSlot(int coachId, String date, String time, {String? playerName, String? blockReason}) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/coaches/$coachId/slots/block'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({
+              'date': date,
+              'time': time,
+              'playerName': playerName ?? '',
+              'blockReason': blockReason ?? '',
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = json.decode(response.body);
+      return response.statusCode == 200 && data['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> unblockCoachSlot(int coachId, String date, String time) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/coaches/$coachId/slots/unblock'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({'date': date, 'time': time}),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = json.decode(response.body);
+      return response.statusCode == 200 && data['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> updateCoachBookingStatus(dynamic bookingId, String status) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/coach-bookings/$bookingId/status'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({'status': status}),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = json.decode(response.body);
+      return response.statusCode == 200 && data['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<CoachModel>> fetchAdminCoaches() async {
+    try {
+      final t = DateTime.now().millisecondsSinceEpoch;
+      final response = await http
+          .get(Uri.parse('$baseUrl/admin/coaches?t=$t'))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['coaches'] is List) {
+          return (data['coaches'] as List)
+              .map((e) => CoachModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      }
+    } catch (e) {
+      print('Error fetching admin coaches: $e');
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>> reviewCoachAdmin(
+    int coachId, {
+    String? approvalStatus,
+    double? serviceFee,
+    bool? isVerified,
+    bool? active,
+  }) async {
+    try {
+      final body = <String, dynamic>{};
+      if (approvalStatus != null) body['approvalStatus'] = approvalStatus;
+      if (serviceFee != null) body['serviceFee'] = serviceFee;
+      if (isVerified != null) body['isVerified'] = isVerified;
+      if (active != null) body['active'] = active;
+
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/admin/coaches/$coachId/review'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode(body),
+          )
+          .timeout(const Duration(seconds: 15));
+      return Map<String, dynamic>.from(json.decode(response.body));
+    } catch (e) {
+      return {'success': false, 'message': 'Connection error: $e'};
+    }
   }
 }
 

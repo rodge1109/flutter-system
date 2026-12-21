@@ -892,9 +892,12 @@ class _BookingScreenState extends State<BookingScreen> {
       });
     } else {
       _holdToken = null;
+      final String holdErrMsg = (_apiService.lastHoldError != null && _apiService.lastHoldError!.trim().isNotEmpty)
+          ? _apiService.lastHoldError!.trim()
+          : 'Sorry, one or more selected slots are already booked or held by another renter. The list has been refreshed.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Sorry, one or more selected slots are already booked or held by another renter. The list has been refreshed.'),
+          content: Text(holdErrMsg),
           backgroundColor: Colors.redAccent,
           behavior: SnackBarBehavior.floating,
           margin: EdgeInsets.only(
@@ -2411,6 +2414,36 @@ class _BookingScreenState extends State<BookingScreen> {
                   ],
                 ),
                 children: [
+                  Builder(
+                    builder: (context) {
+                      final displaySlots = _getDisplayTimeSlots(service: court);
+                      final hasFreeSlot = court.maxFreeHours > 0 &&
+                          displaySlots.any((t) => _getSlotPriceValue('${court.name}: $t') <= 0);
+                      if (!hasFreeSlot) return const SizedBox.shrink();
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: Colors.teal.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.teal.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.info_outline, size: 15, color: Colors.teal.shade800),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Free (₱0.00) slots are limited to a maximum of ${court.maxFreeHours} hour${court.maxFreeHours > 1 ? 's' : ''} per player per day.',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.teal.shade900),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     child: _isLoadingSlots 
@@ -2524,6 +2557,26 @@ class _BookingScreenState extends State<BookingScreen> {
                                     ),
                                   );
                                   return;
+                                }
+                                if (!isSelected) {
+                                  // Enforce Free (₱0.00) max hours cap per player/day
+                                  final double thisSlotPrice = _getSlotPriceValue(slotKey);
+                                  final int maxFree = court.maxFreeHours;
+                                  if (thisSlotPrice <= 0 && maxFree > 0) {
+                                    final int currentFreeSelected = _selectedTimes.where((s) => _getSlotPriceValue(s) <= 0).length;
+                                    if (currentFreeSelected >= maxFree) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Free (₱0.00) timeslots are limited to a maximum of $maxFree hour${maxFree > 1 ? 's' : ''} per player per day.',
+                                          ),
+                                          backgroundColor: Colors.orange.shade800,
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                      return;
+                                    }
+                                  }
                                 }
                                 setState(() {
                                   // Ensure court is selected

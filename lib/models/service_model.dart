@@ -63,6 +63,7 @@ class ServiceModel {
   final bool isVerified;
   final List<String> photos;
   final List<String> images;
+  final int maxFreeHours;
 
   ServiceModel({
     required this.id,
@@ -79,6 +80,7 @@ class ServiceModel {
     this.isVerified = false,
     this.photos = const [],
     this.images = const [],
+    this.maxFreeHours = 2,
     this.variablePrices,
     this.ownerPayment,
     this.latitude,
@@ -335,6 +337,7 @@ class ServiceModel {
       venueName: parsedVenueName,
       dayPrice: json['day_price']?.toString() ?? json['dayPrice']?.toString() ?? json['day_rate']?.toString() ?? json['dayRate']?.toString() ?? json['price']?.toString(),
       nightPrice: json['night_price']?.toString() ?? json['nightPrice']?.toString() ?? json['night_rate']?.toString() ?? json['nightRate']?.toString() ?? json['base_price']?.toString() ?? json['basePrice']?.toString(),
+      maxFreeHours: int.tryParse((json['max_free_hours'] ?? json['maxFreeHours'] ?? '2').toString()) ?? 2,
     );
   }
 }

@@ -4,6 +4,9 @@ import 'screens/splash_screen.dart';
 import 'screens/deep_link_handler_screen.dart';
 import 'screens/booking_confirmation_screen.dart';
 import 'screens/court_pass_screen.dart';
+import 'screens/coaches_directory_screen.dart';
+import 'screens/coach_booking_screen.dart';
+import 'screens/coach_application_screen.dart';
 import 'theme/app_colors.dart';
 
 import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
@@ -150,6 +153,24 @@ class PicklebookApp extends StatelessWidget {
                   playerName: 'Alex Rivera',
                   bookingStatus: uri.queryParameters['status'] ?? 'pending',
                 ),
+              );
+            }
+
+            // Coaches routes: /coaches, /coaches/register, or /coaches/:slug (e.g. /coaches/rogertonacao)
+            if (slug == 'coaches' || slug == 'coach') {
+              if (segments.length > 1 && segments[1].trim().isNotEmpty) {
+                final sub = segments[1].trim().toLowerCase();
+                if (sub == 'register' || sub == 'apply' || sub == 'signup') {
+                  return MaterialPageRoute(
+                    builder: (context) => const CoachApplicationScreen(isDirectLink: true),
+                  );
+                }
+                return MaterialPageRoute(
+                  builder: (context) => CoachBookingScreen(slug: segments[1].trim()),
+                );
+              }
+              return MaterialPageRoute(
+                builder: (context) => const CoachesDirectoryScreen(),
               );
             }
 

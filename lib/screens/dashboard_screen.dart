@@ -13,6 +13,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
 import '../models/service_model.dart';
+import '../models/coach_model.dart';
 import 'booking_screen.dart';
 import 'package:flutter/services.dart';
 import 'all_open_plays_screen.dart';
@@ -33,6 +34,10 @@ import 'registration_screen.dart';
 import 'login_screen.dart';
 import 'pasalo_courts_screen.dart';
 import 'court_pass_screen.dart';
+import 'coaches_directory_screen.dart';
+import 'coach_booking_screen.dart';
+import 'coach_dashboard_screen.dart';
+import 'coach_application_screen.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -58,6 +63,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<dynamic> _upcomingBookings = [];
   List<dynamic> _pastBookings = [];
   List<dynamic> _courtsList = [];
+  List<CoachModel> _coachesList = [];
+  bool _isLoadingCoaches = true;
   List<Map<String, dynamic>> _openPlays = [];
   List<Map<String, dynamic>> _openChallenges = [];
   List<Map<String, dynamic>> _pasaloCourts = [];
@@ -516,6 +523,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _fetchUnreadNotifications(email);
       _fetchUnreadMessages(email);
       _fetchCourts();
+      _fetchCoaches();
       _fetchOpenPlays();
       _fetchOpenChallenges();
       _fetchPasaloCourts();
@@ -531,13 +539,58 @@ class _DashboardScreenState extends State<DashboardScreen> {
         });
       }
       _fetchCourts();
+      _fetchCoaches();
       _fetchOpenPlays();
       _fetchOpenChallenges();
       _fetchPasaloCourts();
     }
   }
 
+  Future<void> _fetchCoaches() async {
+    try {
+      final coaches = await _apiService.fetchCoaches();
+      if (mounted) {
+        setState(() {
+          _coachesList = coaches;
+          _isLoadingCoaches = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingCoaches = false);
+      }
+    }
+  }
+
+  Future<void> _openCoachPortal() async {
+    if (_userEmail.trim().isEmpty) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const CoachesDirectoryScreen()),
+      );
+      return;
+    }
+    final existingCoach = await _apiService.fetchCoachByEmail(_userEmail);
+    if (!mounted) return;
+    if (existingCoach != null) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => CoachDashboardScreen(initialCoach: existingCoach)),
+      );
+    } else {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => CoachApplicationScreen(userEmail: _userEmail)),
+      );
+    }
+  }
+
   Future<void> _handleRoleSwitch(String selectedRole) async {
+    if (selectedRole == 'coach') {
+      Navigator.pop(context); // Close drawer
+      await _openCoachPortal();
+      return;
+    }
     if (selectedRole == 'admin') {
       Navigator.pop(context); // Close drawer
       await Navigator.push(
@@ -1134,6 +1187,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                           ),
                           DropdownMenuItem(
+                            value: 'coach',
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.school_rounded, size: 13, color: AppColors.accentLime),
+                                SizedBox(width: 4),
+                                Text('Coach', style: TextStyle(color: Colors.white, fontSize: 11)),
+                              ],
+                            ),
+                          ),
+                          DropdownMenuItem(
                             value: 'court_owner',
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -1193,6 +1257,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
               onTap: () {
                 Navigator.pop(context);
                 _navigateToBookingScreen();
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.school_rounded, color: AppColors.primaryGreen),
+              title: Text('Find Coaches', style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('Book 1-on-1 & group coaching', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const CoachesDirectoryScreen()));
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.workspace_premium_rounded, color: AppColors.deepTeal),
+              title: Text('Coach Portal'),
+              subtitle: Text('Apply as coach or manage schedule', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+              onTap: () {
+                Navigator.pop(context);
+                _openCoachPortal();
               },
             ),
             ListTile(
@@ -1550,6 +1632,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           },
                         ),
                 ),
+
+                const SizedBox(height: 28),
+                _buildFeaturedCoachesSection(),
                 
           if (_outgoingPasaloRequests.isNotEmpty) ...[
             SizedBox(height: 24),
@@ -3233,10 +3318,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildHorizontalCircleActions() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
+          _buildCircleActionButton(
+            label: 'Coaches',
+            icon: Icons.school_rounded,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const CoachesDirectoryScreen(),
+                ),
+              );
+            },
+          ),
           _buildCircleActionButton(
             label: 'My Bookings',
             icon: Icons.confirmation_number_outlined,
@@ -5002,6 +5099,341 @@ class _DashboardScreenState extends State<DashboardScreen> {
           });
         }
       },
+    );
+  }
+
+  Widget _buildFeaturedCoachesSection() {
+    final filteredCoaches = _coachesList.where((c) {
+      if (_searchQuery.trim().isEmpty) return true;
+      final q = _searchQuery.trim().toLowerCase();
+      return c.fullName.toLowerCase().contains(q) ||
+          c.headline.toLowerCase().contains(q) ||
+          c.location.toLowerCase().contains(q) ||
+          c.preferredVenues.toLowerCase().contains(q) ||
+          c.bio.toLowerCase().contains(q);
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Featured Coaches',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.5,
+                  color: AppColors.deepTeal,
+                ),
+              ),
+              InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const CoachesDirectoryScreen()),
+                  ).then((_) => _fetchCoaches());
+                },
+                child: Row(
+                  children: [
+                    Text(
+                      'See All ',
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.richBlack,
+                      ),
+                    ),
+                    Icon(Icons.arrow_forward_ios, size: 12, color: AppColors.richBlack),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (_isLoadingCoaches)
+          SizedBox(
+            height: 140,
+            child: Center(
+              child: CircularProgressIndicator(color: AppColors.primaryGreen, strokeWidth: 2.5),
+            ),
+          )
+        else if (filteredCoaches.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.softWhite,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppColors.primaryGreen.withValues(alpha: 0.22)),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.richBlack.withValues(alpha: 0.04),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryGreen.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.school_rounded, color: AppColors.primaryGreen, size: 24),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _searchQuery.isNotEmpty ? 'No coaches match "$_searchQuery"' : 'Are you a Pickleball Coach?',
+                          style: const TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.richBlack,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _searchQuery.isNotEmpty
+                              ? 'Browse all available coaches in the directory.'
+                              : 'Create your booking page & share your coaching rates.',
+                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () {
+                      if (_searchQuery.isNotEmpty) {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const CoachesDirectoryScreen()),
+                        );
+                      } else {
+                        _openCoachPortal();
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryGreen,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      elevation: 0,
+                    ),
+                    child: Text(
+                      _searchQuery.isNotEmpty ? 'Browse' : 'Apply',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 226,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              scrollDirection: Axis.horizontal,
+              itemCount: filteredCoaches.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 16),
+              itemBuilder: (context, index) => _buildCoachCard(filteredCoaches[index]),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildCoachCard(CoachModel coach) {
+    return Container(
+      width: 192,
+      decoration: BoxDecoration(
+        color: AppColors.softWhite,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.richBlack.withValues(alpha: 0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.hardEdge,
+      child: InkWell(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => CoachBookingScreen(coach: coach)),
+          );
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
+              children: [
+                Container(
+                  height: 112,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [AppColors.deepTeal, AppColors.primaryGreen],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  child: coach.photoUrl.startsWith('http')
+                      ? Image.network(
+                          coach.photoUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Center(
+                            child: Text(
+                              coach.fullName.isNotEmpty ? coach.fullName[0].toUpperCase() : 'C',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 34,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        )
+                      : Center(
+                          child: Text(
+                            coach.fullName.isNotEmpty ? coach.fullName[0].toUpperCase() : 'C',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 34,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                ),
+                if (coach.isVerified)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.verified, size: 12, color: Colors.blue),
+                          SizedBox(width: 3),
+                          Text(
+                            'Verified',
+                            style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppColors.richBlack),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (coach.duprRating.isNotEmpty)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.richBlack.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'DUPR ${coach.duprRating}',
+                        style: const TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.accentLime,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          coach.fullName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.richBlack,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          coach.location.isNotEmpty ? coach.location : coach.headline,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'From ₱${coach.lowestRate.toStringAsFixed(0)}/hr',
+                          style: const TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryGreen,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryGreen,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Text(
+                            'Book',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

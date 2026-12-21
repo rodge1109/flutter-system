@@ -52,6 +52,7 @@ class _AddCourtScreenState extends State<AddCourtScreen> {
   int _dayStartHour = 6;
   int _afternoonStartHour = 12;
   int _nightStartHour = 18;
+  int _maxFreeHours = 2;
   
   final List<String> _presetFacilities = [
     'Covered Court',
@@ -340,6 +341,13 @@ class _AddCourtScreenState extends State<AddCourtScreen> {
       _dayRateCtrl.text = dayRateStr.replaceAll(RegExp(r'\.0+$'), '').replaceAll(RegExp(r'\.00$'), '');
       _afternoonRateCtrl.text = afternoonRateStr.replaceAll(RegExp(r'\.0+$'), '').replaceAll(RegExp(r'\.00$'), '');
       _nightRateCtrl.text = nightRateStr.replaceAll(RegExp(r'\.0+$'), '').replaceAll(RegExp(r'\.00$'), '');
+      final rawMaxFree = widget.court!['max_free_hours'] ?? widget.court!['maxFreeHours'];
+      if (rawMaxFree != null) {
+        final parsedMaxFree = int.tryParse(rawMaxFree.toString());
+        if (parsedMaxFree != null && parsedMaxFree >= 0) {
+          _maxFreeHours = parsedMaxFree;
+        }
+      }
       
       String? foundDayAppliesTo = widget.court!['day_discount_applies_to']?.toString() ?? widget.court!['dayDiscountAppliesTo']?.toString() ?? widget.court!['day_discount_days']?.toString();
       String? foundAfternoonAppliesTo = widget.court!['afternoon_discount_applies_to']?.toString() ?? widget.court!['afternoonDiscountAppliesTo']?.toString() ?? widget.court!['afternoon_discount_days']?.toString();
@@ -801,6 +809,8 @@ class _AddCourtScreenState extends State<AddCourtScreen> {
       'night_start_hour': _nightStartHour,
       'night_start': _nightStartHour,
       'nightStart': _nightStartHour,
+      'maxFreeHours': _maxFreeHours,
+      'max_free_hours': _maxFreeHours,
       'bookingPolicy': _bookingPolicyCtrl.text.trim(),
       'booking_policy': _bookingPolicyCtrl.text.trim(),
       'aboutVenue': _aboutVenueCtrl.text.trim(),
@@ -1278,6 +1288,63 @@ class _AddCourtScreenState extends State<AddCourtScreen> {
                       appliesTo: _nightDiscountAppliesTo,
                       onAppliesToChanged: (val) => setState(() => _nightDiscountAppliesTo = val),
                       promoTierLabel: 'prime evening',
+                    ),
+
+                    SizedBox(height: 16),
+
+                    // FREE (₱0.00) SLOT MAX HOURS POLICY CARD
+                    Container(
+                      padding: EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.teal.shade200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.timer_outlined, color: AppColors.primaryGreen, size: 20),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Free (₱0.00) Timeslot Limit',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.richBlack),
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'If any timeslot is priced at ₱0.00, limit how many free hours each player can book per day.',
+                            style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                          ),
+                          SizedBox(height: 12),
+                          DropdownButtonFormField<int>(
+                            value: const [0, 1, 2, 3, 4, 5, 6].contains(_maxFreeHours) ? _maxFreeHours : 2,
+                            decoration: InputDecoration(
+                              labelText: 'Max Free Hours per Player / Day',
+                              filled: true,
+                              fillColor: Colors.grey.shade50,
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 1, child: Text('1 hour max per day')),
+                              DropdownMenuItem(value: 2, child: Text('2 hours max per day (Default)')),
+                              DropdownMenuItem(value: 3, child: Text('3 hours max per day')),
+                              DropdownMenuItem(value: 4, child: Text('4 hours max per day')),
+                              DropdownMenuItem(value: 5, child: Text('5 hours max per day')),
+                              DropdownMenuItem(value: 6, child: Text('6 hours max per day')),
+                              DropdownMenuItem(value: 0, child: Text('Unlimited (No cap)')),
+                            ],
+                            onChanged: (val) {
+                              if (val != null) setState(() => _maxFreeHours = val);
+                            },
+                          ),
+                        ],
+                      ),
                     ),
 
                     SizedBox(height: 32),

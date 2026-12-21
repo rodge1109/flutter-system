@@ -1,14 +1,17 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../models/coach_model.dart';
 import '../models/customer_model.dart';
 import '../services/api_service.dart';
 import '../theme/app_colors.dart';
 import 'add_court_screen.dart';
+import 'coach_booking_screen.dart';
 import 'earnings_screen.dart';
 import 'inbox_screen.dart';
 import 'login_screen.dart';
@@ -29,9 +32,11 @@ class _SuperDashboardScreenState extends State<SuperDashboardScreen> {
   List<dynamic> _allBookings = [];
   List<dynamic> _allCourts = [];
   List<CustomerModel> _allCustomers = [];
+  List<CoachModel> _allCoaches = [];
+  String _coachStatusFilter = 'ALL';
   
   // Navigation & Filter States
-  String _currentTab = 'calendar'; // 'calendar', 'upcoming', 'courts', 'loyalty'
+  String _currentTab = 'calendar'; // 'calendar', 'upcoming', 'courts', 'coaches', 'loyalty', 'ledger', 'audit'
   String _selectedVenueKey = 'ALL'; // 'ALL' or 'VenueName (owner_email)'
   String _selectedStatus = 'ALL';
   String _searchQuery = '';
@@ -284,16 +289,19 @@ class _SuperDashboardScreenState extends State<SuperDashboardScreen> {
       final results = await Future.wait([
         _apiService.fetchSuperAdminBookings(),
         _apiService.fetchRawServices(),
+        _apiService.fetchAdminCoaches(),
       ]);
 
       final List fetchedBookings = results[0] as List;
       final List rawServices = results[1] as List;
+      final List<CoachModel> fetchedCoaches = results[2] as List<CoachModel>;
 
       if (fetchedBookings.isNotEmpty) {
         _allBookings = fetchedBookings;
       }
 
       _allCourts = rawServices;
+      _allCoaches = fetchedCoaches;
 
       if (fetchedBookings.isNotEmpty) {
         try {
@@ -1172,6 +1180,18 @@ class _SuperDashboardScreenState extends State<SuperDashboardScreen> {
                           ),
                           const SizedBox(width: 8),
                           _buildNavButton(
+                            icon: Icons.school_rounded,
+                            label: () {
+                              final pending = _allCoaches.where((c) => c.approvalStatus == 'pending').length;
+                              return pending > 0
+                                  ? 'Coaches (${_allCoaches.length} • $pending new)'
+                                  : 'Coaches (${_allCoaches.length})';
+                            }(),
+                            isSelected: _currentTab == 'coaches',
+                            onTap: () => setState(() => _currentTab = 'coaches'),
+                          ),
+                          const SizedBox(width: 8),
+                          _buildNavButton(
                             icon: Icons.card_membership_rounded, 
                             label: 'Loyalty (${filteredCustomers.length})', 
                             isSelected: _currentTab == 'loyalty',
@@ -1248,6 +1268,8 @@ class _SuperDashboardScreenState extends State<SuperDashboardScreen> {
       return _buildUpcomingView(filteredBookings);
     } else if (_currentTab == 'courts') {
       return _buildCourtsView(filteredCourts);
+    } else if (_currentTab == 'coaches') {
+      return _buildCoachesView();
     } else if (_currentTab == 'ledger') {
       String? targetEmail;
       String? targetVenue;
@@ -2241,6 +2263,545 @@ class _SuperDashboardScreenState extends State<SuperDashboardScreen> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
+        ],
+      ),
+    );
+  }
+
+  // 🎓 COACHES MANAGEMENT VIEW (Approve / Reject / Customize Service Fee / Verify / Active)
+  Future<void> _handleCoachReview(
+    CoachModel coach, {
+    String? approvalStatus,
+    double? serviceFee,
+    bool? isVerified,
+    bool? active,
+    String? successMessage,
+  }) async {
+    final res = await _apiService.reviewCoachAdmin(
+      coach.id,
+      approvalStatus: approvalStatus,
+      serviceFee: serviceFee,
+      isVerified: isVerified,
+      active: active,
+    );
+    if (!mounted) return;
+    if (res['success'] == true) {
+      final updatedList = await _apiService.fetchAdminCoaches();
+      if (mounted) {
+        setState(() => _allCoaches = updatedList);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              successMessage ?? 'Coach updated successfully.',
+              style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: AppColors.primaryGreen,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res['message']?.toString() ?? 'Failed to update coach.',
+            style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
+          ),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _showEditCoachFeeDialog(CoachModel coach) async {
+    final feeCtrl = TextEditingController(
+      text: coach.serviceFee == coach.serviceFee.roundToDouble()
+          ? coach.serviceFee.toInt().toString()
+          : coach.serviceFee.toStringAsFixed(2),
+    );
+    final newFee = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          'Customize Service Fee',
+          style: GoogleFonts.outfit(fontWeight: FontWeight.bold, fontSize: 17),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Set the PickleBook platform fee per coaching booking for ${coach.fullName}. Default is ₱50.00.',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.4),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: feeCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              autofocus: true,
+              decoration: InputDecoration(
+                prefixText: '₱ ',
+                labelText: 'Service Fee (PHP)',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: [0, 25, 50, 75, 100].map((preset) {
+                return ActionChip(
+                  label: Text('₱$preset', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  onPressed: () => feeCtrl.text = preset.toString(),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryGreen,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () {
+              final parsed = double.tryParse(feeCtrl.text.trim());
+              if (parsed == null || parsed < 0) return;
+              Navigator.pop(ctx, parsed);
+            },
+            child: const Text('Save Fee'),
+          ),
+        ],
+      ),
+    );
+    feeCtrl.dispose();
+    if (newFee != null) {
+      await _handleCoachReview(
+        coach,
+        serviceFee: newFee,
+        successMessage: 'Updated ${coach.fullName} service fee to ₱${newFee.toStringAsFixed(2)}',
+      );
+    }
+  }
+
+  Widget _buildCoachesView() {
+    final pendingCount = _allCoaches.where((c) => c.approvalStatus == 'pending').length;
+    final approvedCount = _allCoaches.where((c) => c.approvalStatus == 'approved').length;
+    final totalFees = _allCoaches.fold<double>(0.0, (sum, c) => sum + c.totalFeeEarned);
+
+    final filtered = _allCoaches.where((c) {
+      if (_coachStatusFilter != 'ALL' && c.approvalStatus != _coachStatusFilter) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _buildLoyaltyStatCard(
+                  title: 'Pending Review',
+                  count: pendingCount.toString(),
+                  icon: Icons.hourglass_top_rounded,
+                  color: Colors.orange.withOpacity(0.1),
+                  textColor: Colors.orange.shade800,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildLoyaltyStatCard(
+                  title: 'Approved Coaches',
+                  count: approvedCount.toString(),
+                  icon: Icons.verified_user_rounded,
+                  color: AppColors.primaryGreen.withOpacity(0.1),
+                  textColor: AppColors.primaryGreen,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildLoyaltyStatCard(
+                  title: 'Coach Fee Income',
+                  count: '₱${totalFees.toStringAsFixed(0)}',
+                  icon: Icons.payments_rounded,
+                  color: Colors.blue.withOpacity(0.08),
+                  textColor: Colors.blue.shade800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final item in const [
+                  ('ALL', 'All'),
+                  ('pending', 'Pending'),
+                  ('approved', 'Approved'),
+                  ('rejected', 'Rejected'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(item.$2),
+                      selected: _coachStatusFilter == item.$1,
+                      selectedColor: AppColors.primaryGreen,
+                      labelStyle: TextStyle(
+                        color: _coachStatusFilter == item.$1 ? Colors.white : AppColors.richBlack,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                      ),
+                      onSelected: (_) => setState(() => _coachStatusFilter = item.$1),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (filtered.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: Column(
+                children: [
+                  Icon(Icons.school_outlined, size: 40, color: Colors.grey.shade400),
+                  const SizedBox(height: 8),
+                  Text(
+                    'No coach applications in this filter.',
+                    style: GoogleFonts.outfit(color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: filtered.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final coach = filtered[index];
+                final statusColor = coach.approvalStatus == 'approved'
+                    ? AppColors.primaryGreen
+                    : (coach.approvalStatus == 'rejected' ? Colors.redAccent : Colors.orange.shade800);
+
+                return Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: coach.approvalStatus == 'pending'
+                          ? Colors.orange.withOpacity(0.45)
+                          : Colors.grey.shade200,
+                      width: coach.approvalStatus == 'pending' ? 1.5 : 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.03),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          CircleAvatar(
+                            radius: 24,
+                            backgroundColor: AppColors.primaryGreen.withOpacity(0.12),
+                            backgroundImage: coach.photoUrl.isNotEmpty ? NetworkImage(coach.photoUrl) : null,
+                            child: coach.photoUrl.isEmpty
+                                ? Text(
+                                    coach.fullName.isNotEmpty ? coach.fullName[0].toUpperCase() : 'C',
+                                    style: GoogleFonts.outfit(
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.primaryGreen,
+                                      fontSize: 18,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        coach.fullName,
+                                        style: GoogleFonts.outfit(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                          color: AppColors.richBlack,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (coach.isVerified) ...[
+                                      const SizedBox(width: 4),
+                                      const Icon(Icons.verified, size: 16, color: Colors.blue),
+                                    ],
+                                  ],
+                                ),
+                                Text(
+                                  coach.ownerEmail,
+                                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                ),
+                                const SizedBox(height: 4),
+                                GestureDetector(
+                                  onTap: () {
+                                    Clipboard.setData(ClipboardData(text: coach.shareUrl));
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('Copied ${coach.shareUrl}'),
+                                        duration: const Duration(seconds: 2),
+                                      ),
+                                    );
+                                  },
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.link, size: 13, color: AppColors.primaryGreen),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          'picklebook-ph.com/coaches/${coach.slug}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: AppColors.primaryGreen,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: statusColor.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              coach.approvalStatus.toUpperCase(),
+                              style: GoogleFonts.outfit(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: statusColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (coach.location.isNotEmpty || coach.headline.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          [
+                            if (coach.headline.isNotEmpty) coach.headline,
+                            if (coach.location.isNotEmpty) coach.location,
+                            if (coach.duprRating.isNotEmpty) 'DUPR ${coach.duprRating}',
+                          ].join(' • '),
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                        ),
+                      ],
+                      if (coach.sessionOptions.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: coach.sessionOptions.map((opt) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.grey.shade100,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${opt.name}: ₱${opt.price.toStringAsFixed(0)}',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryGreen.withOpacity(0.06),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Platform Service Fee',
+                                  style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+                                ),
+                                Text(
+                                  '₱${coach.serviceFee.toStringAsFixed(2)} / booking',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.primaryGreen,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              '${coach.totalBookings} bookings • ₱${coach.totalFeeEarned.toStringAsFixed(0)} fees',
+                              style: TextStyle(fontSize: 11, color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => _showEditCoachFeeDialog(coach),
+                              icon: const Icon(Icons.edit, size: 14),
+                              label: const Text('Fee', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.primaryGreen,
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (coach.approvalStatus != 'approved')
+                            ElevatedButton.icon(
+                              onPressed: () => _handleCoachReview(
+                                coach,
+                                approvalStatus: 'approved',
+                                active: true,
+                                successMessage: '✅ Approved ${coach.fullName}! Their coach page is now live.',
+                              ),
+                              icon: const Icon(Icons.check_circle_outline, size: 16),
+                              label: const Text('Approve', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primaryGreen,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            ),
+                          if (coach.approvalStatus != 'rejected')
+                            OutlinedButton.icon(
+                              onPressed: () => _handleCoachReview(
+                                coach,
+                                approvalStatus: 'rejected',
+                                successMessage: 'Rejected ${coach.fullName}.',
+                              ),
+                              icon: const Icon(Icons.cancel_outlined, size: 16),
+                              label: const Text('Reject', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.redAccent,
+                                side: const BorderSide(color: Colors.redAccent),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            ),
+                          OutlinedButton.icon(
+                            onPressed: () => _handleCoachReview(
+                              coach,
+                              isVerified: !coach.isVerified,
+                              successMessage: coach.isVerified
+                                  ? 'Removed Verified badge for ${coach.fullName}.'
+                                  : 'Verified ${coach.fullName}.',
+                            ),
+                            icon: Icon(
+                              coach.isVerified ? Icons.verified : Icons.verified_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              coach.isVerified ? 'Verified' : 'Verify',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: coach.isVerified ? Colors.blue : Colors.grey.shade700,
+                              side: BorderSide(color: coach.isVerified ? Colors.blue : Colors.grey.shade400),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => _handleCoachReview(
+                              coach,
+                              active: !coach.active,
+                              successMessage: coach.active
+                                  ? 'Hidden ${coach.fullName} from public directory.'
+                                  : 'Activated ${coach.fullName} in public directory.',
+                            ),
+                            icon: Icon(
+                              coach.active ? Icons.visibility : Icons.visibility_off,
+                              size: 16,
+                            ),
+                            label: Text(
+                              coach.active ? 'Active' : 'Hidden',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: coach.active ? AppColors.primaryGreen : Colors.grey.shade700,
+                              side: BorderSide(color: coach.active ? AppColors.primaryGreen : Colors.grey.shade400),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => CoachBookingScreen(coach: coach),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.open_in_new, size: 15),
+                            label: const Text('Preview', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.richBlack,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );
