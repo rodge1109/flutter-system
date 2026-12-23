@@ -54,8 +54,11 @@ class _DeepLinkHandlerScreenState extends State<DeepLinkHandlerScreen> {
             int idx = entry.key;
             var s = entry.value;
             String rawPrice = (s['price'] ?? '300').toString().replaceAll(RegExp(r'[^0-9.]'), '');
-            if (rawPrice.isEmpty || rawPrice == '0') rawPrice = '300';
-            else rawPrice = double.parse(rawPrice).toStringAsFixed(0);
+            if (rawPrice.isEmpty) {
+              rawPrice = '300';
+            } else {
+              rawPrice = (double.tryParse(rawPrice) ?? 300).toStringAsFixed(0);
+            }
             
             String addr = (s['address'] ?? '').toString().isNotEmpty ? s['address'] : ((s['description'] ?? '').toString().isNotEmpty ? s['description'] : 'Cayang, Bogo');
 
@@ -87,6 +90,10 @@ class _DeepLinkHandlerScreenState extends State<DeepLinkHandlerScreen> {
               'day_price': s['day_price'] ?? s['dayPrice'] ?? s['day_rate'] ?? s['dayRate'],
               'night_price': s['night_price'] ?? s['nightPrice'] ?? s['night_rate'] ?? s['nightRate'],
               'base_price': s['base_price'] ?? s['basePrice'],
+              'max_free_hours': s['max_free_hours'] ?? s['maxFreeHours'] ?? 2,
+              'maxFreeHours': s['max_free_hours'] ?? s['maxFreeHours'] ?? 2,
+              'free_excess_rate': s['free_excess_rate'] ?? s['freeExcessRate'] ?? 0,
+              'freeExcessRate': s['free_excess_rate'] ?? s['freeExcessRate'] ?? 0,
               'owner_payment': s['owner_payment'] ?? s['ownerPayment'],
               'gcash_number': s['gcash_number'] ?? s['gcash'],
               'paymaya_number': s['paymaya_number'] ?? s['paymaya'],

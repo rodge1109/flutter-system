@@ -485,11 +485,18 @@ class _BookingScreenState extends State<BookingScreen> {
           }
         }
 
+        final String rawCPrice = (c['price'] ?? widget.venue!['basePrice'] ?? '300').toString().trim();
+        final String formattedCPrice = rawCPrice.toUpperCase().startsWith('PHP') ? rawCPrice : 'PHP $rawCPrice';
+        final ServiceModel? cSvcObj = c['serviceObj'] is ServiceModel ? c['serviceObj'] as ServiceModel : null;
+        final int cMaxFreeHours = int.tryParse((c['max_free_hours'] ?? c['maxFreeHours'] ?? cSvcObj?.maxFreeHours ?? '2').toString()) ?? 2;
+        final double cFreeExcessRate = double.tryParse((c['free_excess_rate'] ?? c['freeExcessRate'] ?? cSvcObj?.freeExcessRate ?? '0').toString()) ?? 0.0;
+
         return ServiceModel(
           id: courtId,
           name: c['name'] ?? 'Court ${idx + 1}',
           description: c['description'] ?? 'Court at ${widget.venue!['venueName'] ?? 'Venue'}',
-          price: 'PHP ${c['price'] ?? widget.venue!['basePrice'] ?? '300'}',
+          price: formattedCPrice,
+          basePrice: (c['base_price'] ?? c['basePrice'] ?? cSvcObj?.basePrice ?? rawCPrice).toString(),
           ownerEmail: cOwner,
           icon: c['icon'] ?? '🎾',
           duration: c['duration'] ?? '1H',
@@ -497,6 +504,8 @@ class _BookingScreenState extends State<BookingScreen> {
           isActive: true,
           photos: courtPhotos,
           images: courtPhotos,
+          maxFreeHours: cMaxFreeHours,
+          freeExcessRate: cFreeExcessRate,
           variablePrices: parsedVar,
           hourlyPrices: parsedVar,
           ownerPayment: cPayment.isNotEmpty ? cPayment : null,
@@ -555,6 +564,8 @@ class _BookingScreenState extends State<BookingScreen> {
                 venueName: vc.venueName,
                 dayPrice: vc.dayPrice,
                 nightPrice: vc.nightPrice,
+                maxFreeHours: match.maxFreeHours,
+                freeExcessRate: match.freeExcessRate,
               );
             }
             return vc;

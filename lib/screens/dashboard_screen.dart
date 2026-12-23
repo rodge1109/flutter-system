@@ -889,10 +889,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             var s = entry.value;
             var slotsMap = slotResults[idx];
             
-            // Clean numerical base price
+            // Clean numerical base price (allow 0 for free slots!)
             String rawPrice = s.price.replaceAll(RegExp(r'[^0-9.]'), '');
-            if (rawPrice.isEmpty || rawPrice == '0') rawPrice = '300';
-            else rawPrice = double.parse(rawPrice).toStringAsFixed(0);
+            if (rawPrice.isEmpty) {
+              rawPrice = '300';
+            } else {
+              rawPrice = (double.tryParse(rawPrice) ?? 300).toStringAsFixed(0);
+            }
 
             // Use address if provided, otherwise description or default location
             String addr = s.address.isNotEmpty 
@@ -996,6 +999,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               'selectedSlot': actualSlots.isNotEmpty ? actualSlots.first : '',
               'facilities': s.facilities,
               'base_price': s.basePrice,
+              'max_free_hours': s.maxFreeHours,
+              'maxFreeHours': s.maxFreeHours,
+              'free_excess_rate': s.freeExcessRate,
+              'freeExcessRate': s.freeExcessRate,
+              'serviceObj': s,
               'hourly_prices': s.hourlyPrices,
               'variable_prices': s.variablePrices,
               'variablePrices': s.variablePrices,
