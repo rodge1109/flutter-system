@@ -312,6 +312,39 @@ class ApiService {
 
   String? lastHoldError;
 
+  Future<Map<String, dynamic>> fetchFreeHoursUsed({
+    required String serviceType,
+    required String dateStr,
+    String email = '',
+    String phone = '',
+  }) async {
+    try {
+      final qp = <String, String>{
+        'serviceType': serviceType,
+        'date': dateStr,
+        if (email.trim().isNotEmpty) 'email': email.trim(),
+        if (phone.trim().isNotEmpty) 'phone': phone.trim(),
+        't': DateTime.now().millisecondsSinceEpoch.toString(),
+      };
+      final uri = Uri.parse('$baseUrl/courts/free-hours-used').replace(queryParameters: qp);
+      final response = await http.get(uri).timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true) {
+          return {
+            'existingFreeCount': int.tryParse((data['existingFreeCount'] ?? '0').toString()) ?? 0,
+            'maxFreeHours': int.tryParse((data['maxFreeHours'] ?? '2').toString()) ?? 2,
+            'freeExcessRate': double.tryParse((data['freeExcessRate'] ?? '0').toString()) ?? 0.0,
+            'remainingFreeHours': int.tryParse((data['remainingFreeHours'] ?? '2').toString()) ?? 2,
+          };
+        }
+      }
+    } catch (e) {
+      print('Error fetching free hours used: $e');
+    }
+    return {'existingFreeCount': 0, 'maxFreeHours': 2, 'freeExcessRate': 0.0, 'remainingFreeHours': 2};
+  }
+
   Future<String?> holdSlots({
     required String dateStr,
     required List<String> times,

@@ -59,6 +59,7 @@ class _BookingScreenState extends State<BookingScreen> {
   Map<String, List<String>> _courtBookedSlots = {};
   Map<String, List<String>> _courtHeldSlots = {};
   Map<String, List<String>> _courtMaintenanceSlots = {};
+  Map<String, int> _courtExistingFreeHoursUsed = {};
   bool _isLoadingSlots = false;
   String _selectedCategory = 'All';
   Set<int> _expandedCourtIds = {};
@@ -719,6 +720,34 @@ class _BookingScreenState extends State<BookingScreen> {
       }
       _isLoadingSlots = false;
     });
+    _refreshExistingFreeHoursUsed(dateStr);
+  }
+
+  Future<void> _refreshExistingFreeHoursUsed(String dateStr) async {
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim();
+    if (email.isEmpty && phone.isEmpty) return;
+
+    final Map<String, int> updated = {};
+    for (final service in _services) {
+      if (service.maxFreeHours <= 0) continue;
+      final displaySlots = _getDisplayTimeSlots(service: service);
+      final hasFreeSlot = displaySlots.any((t) => _getBaseSlotPriceValue('${service.name}: $t') <= 0);
+      if (!hasFreeSlot) continue;
+
+      final info = await _apiService.fetchFreeHoursUsed(
+        serviceType: service.name,
+        dateStr: dateStr,
+        email: email,
+        phone: phone,
+      );
+      updated[service.name] = (info['existingFreeCount'] as int?) ?? 0;
+    }
+    if (mounted && updated.isNotEmpty) {
+      setState(() {
+        _courtExistingFreeHoursUsed = updated;
+      });
+    }
   }
 
   Future<void> _releaseCurrentHold({bool refreshSlots = false}) async {
@@ -1300,11 +1329,39 @@ class _BookingScreenState extends State<BookingScreen> {
     return _selectedService?.name ?? 'Court';
   }
 
-  double _getSlotPriceValue(String rawTime) {
+  double _getBaseSlotPriceValue(String rawTime) {
     final court = _findCourtForSlot(rawTime);
     final cleanTime = _extractSlotTime(rawTime);
     final priceStr = _getPriceForTime(cleanTime, service: court).replaceAll(RegExp(r'[^0-9.]'), '');
     return double.tryParse(priceStr) ?? 350.0;
+  }
+
+  double _getSlotPriceValue(String rawTime) {
+    final double base = _getBaseSlotPriceValue(rawTime);
+    if (base > 0) return base;
+
+    final court = _findCourtForSlot(rawTime);
+    if (court != null && court.maxFreeHours > 0 && court.freeExcessRate > 0) {
+      final int existingUsed = _courtExistingFreeHoursUsed[court.name] ?? 0;
+      final int freeQuotaLeft = (court.maxFreeHours - existingUsed).clamp(0, court.maxFreeHours);
+      final List<String> selectedFreeSlots = _selectedTimes.where((s) => _getBaseSlotPriceValue(s) <= 0).toList();
+      final int idx = selectedFreeSlots.indexOf(rawTime);
+      if (idx != -1) {
+        return idx >= freeQuotaLeft ? court.freeExcessRate : 0.0;
+      }
+      // For unselected tiles: show overage rate if user has already used up their free quota
+      return selectedFreeSlots.length >= freeQuotaLeft ? court.freeExcessRate : 0.0;
+    }
+    return 0.0;
+  }
+
+  String _getEffectiveSlotPriceLabel(String slotKey, String time, ServiceModel court) {
+    final double base = _getBaseSlotPriceValue(slotKey);
+    if (base <= 0 && court.maxFreeHours > 0 && court.freeExcessRate > 0) {
+      final double effective = _getSlotPriceValue(slotKey);
+      return 'PHP ${effective.toStringAsFixed(0)}';
+    }
+    return _getPriceForTime(time, service: court);
   }
 
   String _getPriceForTime(String timeStr, {ServiceModel? service}) {
@@ -2418,8 +2475,15 @@ class _BookingScreenState extends State<BookingScreen> {
                     builder: (context) {
                       final displaySlots = _getDisplayTimeSlots(service: court);
                       final hasFreeSlot = court.maxFreeHours > 0 &&
-                          displaySlots.any((t) => _getSlotPriceValue('${court.name}: $t') <= 0);
+                          displaySlots.any((t) => _getBaseSlotPriceValue('${court.name}: $t') <= 0);
                       if (!hasFreeSlot) return const SizedBox.shrink();
+                      final int usedToday = _courtExistingFreeHoursUsed[court.name] ?? 0;
+                      final int remainingFree = (court.maxFreeHours - usedToday).clamp(0, court.maxFreeHours);
+                      final String bannerText = court.freeExcessRate > 0
+                          ? (usedToday > 0
+                              ? 'Promo: First ${court.maxFreeHours} hr${court.maxFreeHours > 1 ? 's' : ''} FREE (₱0), then ₱${court.freeExcessRate.toStringAsFixed(0)}/hr. ($remainingFree free hr${remainingFree == 1 ? '' : 's'} left today)'
+                              : 'Promo: First ${court.maxFreeHours} hr${court.maxFreeHours > 1 ? 's' : ''} FREE (₱0), then ₱${court.freeExcessRate.toStringAsFixed(0)}/hr beyond ${court.maxFreeHours} hrs per player/day.')
+                          : 'Free (₱0.00) slots are limited to a maximum of ${court.maxFreeHours} hour${court.maxFreeHours > 1 ? 's' : ''} per player per day.';
                       return Container(
                         width: double.infinity,
                         margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -2435,7 +2499,7 @@ class _BookingScreenState extends State<BookingScreen> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Free (₱0.00) slots are limited to a maximum of ${court.maxFreeHours} hour${court.maxFreeHours > 1 ? 's' : ''} per player per day.',
+                                bannerText,
                                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.teal.shade900),
                               ),
                             ),
@@ -2559,22 +2623,37 @@ class _BookingScreenState extends State<BookingScreen> {
                                   return;
                                 }
                                 if (!isSelected) {
-                                  // Enforce Free (₱0.00) max hours cap per player/day
-                                  final double thisSlotPrice = _getSlotPriceValue(slotKey);
+                                  // Enforce Free (₱0.00) max hours cap OR apply overage rate (e.g. ₱150/hr beyond 2 free hrs)
+                                  final double basePrice = _getBaseSlotPriceValue(slotKey);
                                   final int maxFree = court.maxFreeHours;
-                                  if (thisSlotPrice <= 0 && maxFree > 0) {
-                                    final int currentFreeSelected = _selectedTimes.where((s) => _getSlotPriceValue(s) <= 0).length;
-                                    if (currentFreeSelected >= maxFree) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Free (₱0.00) timeslots are limited to a maximum of $maxFree hour${maxFree > 1 ? 's' : ''} per player per day.',
+                                  if (basePrice <= 0 && maxFree > 0) {
+                                    final int existingUsed = _courtExistingFreeHoursUsed[court.name] ?? 0;
+                                    final int freeQuotaLeft = (maxFree - existingUsed).clamp(0, maxFree);
+                                    final int currentFreeSelected = _selectedTimes.where((s) => _getBaseSlotPriceValue(s) <= 0).length;
+                                    if (currentFreeSelected >= freeQuotaLeft) {
+                                      if (court.freeExcessRate <= 0) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Free (₱0.00) timeslots are limited to a maximum of $maxFree hour${maxFree > 1 ? 's' : ''} per player per day.',
+                                            ),
+                                            backgroundColor: Colors.orange.shade800,
+                                            behavior: SnackBarBehavior.floating,
                                           ),
-                                          backgroundColor: Colors.orange.shade800,
-                                          behavior: SnackBarBehavior.floating,
-                                        ),
-                                      );
-                                      return;
+                                        );
+                                        return;
+                                      } else if (currentFreeSelected == freeQuotaLeft) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Beyond $maxFree free hr${maxFree > 1 ? 's' : ''} — ₱${court.freeExcessRate.toStringAsFixed(0)}/hr applies for additional hours.',
+                                            ),
+                                            backgroundColor: AppColors.deepTeal,
+                                            behavior: SnackBarBehavior.floating,
+                                            duration: const Duration(seconds: 3),
+                                          ),
+                                        );
+                                      }
                                     }
                                   }
                                 }
@@ -2636,7 +2715,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          isOutsideHours ? 'CLOSED' : (isPast ? 'PASSED' : (isHeld ? 'On Hold' : (isOutOfOrder ? 'Out of Order' : (isBooked ? 'Booked' : _getPriceForTime(time, service: court))))),
+                                          isOutsideHours ? 'CLOSED' : (isPast ? 'PASSED' : (isHeld ? 'On Hold' : (isOutOfOrder ? 'Out of Order' : (isBooked ? 'Booked' : _getEffectiveSlotPriceLabel(slotKey, time, court))))),
                                           style: TextStyle(
                                             color: isSelected
                                                 ? AppColors.softWhite.withOpacity(0.90)

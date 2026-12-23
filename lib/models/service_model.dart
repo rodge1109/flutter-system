@@ -64,6 +64,7 @@ class ServiceModel {
   final List<String> photos;
   final List<String> images;
   final int maxFreeHours;
+  final double freeExcessRate;
 
   ServiceModel({
     required this.id,
@@ -81,6 +82,7 @@ class ServiceModel {
     this.photos = const [],
     this.images = const [],
     this.maxFreeHours = 2,
+    this.freeExcessRate = 0.0,
     this.variablePrices,
     this.ownerPayment,
     this.latitude,
@@ -338,6 +340,7 @@ class ServiceModel {
       dayPrice: json['day_price']?.toString() ?? json['dayPrice']?.toString() ?? json['day_rate']?.toString() ?? json['dayRate']?.toString() ?? json['price']?.toString(),
       nightPrice: json['night_price']?.toString() ?? json['nightPrice']?.toString() ?? json['night_rate']?.toString() ?? json['nightRate']?.toString() ?? json['base_price']?.toString() ?? json['basePrice']?.toString(),
       maxFreeHours: int.tryParse((json['max_free_hours'] ?? json['maxFreeHours'] ?? '2').toString()) ?? 2,
+      freeExcessRate: double.tryParse((json['free_excess_rate'] ?? json['freeExcessRate'] ?? '0').toString()) ?? 0.0,
     );
   }
 }

@@ -53,6 +53,7 @@ class _AddCourtScreenState extends State<AddCourtScreen> {
   int _afternoonStartHour = 12;
   int _nightStartHour = 18;
   int _maxFreeHours = 2;
+  final _freeExcessRateCtrl = TextEditingController(text: '0');
   
   final List<String> _presetFacilities = [
     'Covered Court',
@@ -348,6 +349,15 @@ class _AddCourtScreenState extends State<AddCourtScreen> {
           _maxFreeHours = parsedMaxFree;
         }
       }
+      final rawExcessRate = widget.court!['free_excess_rate'] ?? widget.court!['freeExcessRate'];
+      if (rawExcessRate != null) {
+        final parsedExcess = double.tryParse(rawExcessRate.toString());
+        if (parsedExcess != null && parsedExcess >= 0) {
+          _freeExcessRateCtrl.text = parsedExcess == parsedExcess.roundToDouble()
+              ? parsedExcess.toInt().toString()
+              : parsedExcess.toStringAsFixed(2);
+        }
+      }
       
       String? foundDayAppliesTo = widget.court!['day_discount_applies_to']?.toString() ?? widget.court!['dayDiscountAppliesTo']?.toString() ?? widget.court!['day_discount_days']?.toString();
       String? foundAfternoonAppliesTo = widget.court!['afternoon_discount_applies_to']?.toString() ?? widget.court!['afternoonDiscountAppliesTo']?.toString() ?? widget.court!['afternoon_discount_days']?.toString();
@@ -476,6 +486,7 @@ class _AddCourtScreenState extends State<AddCourtScreen> {
     _logoUrlCtrl.dispose();
     _customFacilityCtrl.dispose();
     _bookingPolicyCtrl.dispose();
+    _freeExcessRateCtrl.dispose();
     _aboutVenueCtrl.dispose();
     _faqCtrl.dispose();
     super.dispose();
@@ -811,6 +822,8 @@ class _AddCourtScreenState extends State<AddCourtScreen> {
       'nightStart': _nightStartHour,
       'maxFreeHours': _maxFreeHours,
       'max_free_hours': _maxFreeHours,
+      'freeExcessRate': double.tryParse(_freeExcessRateCtrl.text.trim()) ?? 0.0,
+      'free_excess_rate': double.tryParse(_freeExcessRateCtrl.text.trim()) ?? 0.0,
       'bookingPolicy': _bookingPolicyCtrl.text.trim(),
       'booking_policy': _bookingPolicyCtrl.text.trim(),
       'aboutVenue': _aboutVenueCtrl.text.trim(),
@@ -1343,6 +1356,23 @@ class _AddCourtScreenState extends State<AddCourtScreen> {
                               if (val != null) setState(() => _maxFreeHours = val);
                             },
                           ),
+                          if (_maxFreeHours > 0) ...[
+                            SizedBox(height: 12),
+                            TextFormField(
+                              controller: _freeExcessRateCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              decoration: InputDecoration(
+                                prefixText: '₱ ',
+                                labelText: 'Rate Beyond Free Limit (₱/hr)',
+                                helperText: '0 = block extra hours. Enter e.g. 150 to charge ₱150/hr beyond $_maxFreeHours free hr${_maxFreeHours > 1 ? 's' : ''}.',
+                                helperMaxLines: 2,
+                                filled: true,
+                                fillColor: Colors.grey.shade50,
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
