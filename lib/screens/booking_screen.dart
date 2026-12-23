@@ -2493,8 +2493,8 @@ class _BookingScreenState extends State<BookingScreen> {
                       final String bannerText = court.freeExcessRate > 0
                           ? (usedToday > 0
                               ? 'Promo: First ${court.maxFreeHours} hr${court.maxFreeHours > 1 ? 's' : ''} FREE (₱0), then ₱${court.freeExcessRate.toStringAsFixed(0)}/hr. ($remainingFree free hr${remainingFree == 1 ? '' : 's'} left today)'
-                              : 'Promo: First ${court.maxFreeHours} hr${court.maxFreeHours > 1 ? 's' : ''} FREE (₱0), then ₱${court.freeExcessRate.toStringAsFixed(0)}/hr beyond ${court.maxFreeHours} hrs per player/day.')
-                          : 'Free (₱0.00) slots are limited to a maximum of ${court.maxFreeHours} hour${court.maxFreeHours > 1 ? 's' : ''} per player per day.';
+                              : 'Promo: First ${court.maxFreeHours} hr${court.maxFreeHours > 1 ? 's' : ''} FREE (₱0), then ₱${court.freeExcessRate.toStringAsFixed(0)}/hr beyond ${court.maxFreeHours} hrs per booking/day.')
+                          : 'Free (₱0.00) slots are limited to a maximum of ${court.maxFreeHours} hour${court.maxFreeHours > 1 ? 's' : ''} per booking/day.';
                       return Container(
                         width: double.infinity,
                         margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -2646,7 +2646,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           SnackBar(
                                             content: Text(
-                                              'Free (₱0.00) timeslots are limited to a maximum of $maxFree hour${maxFree > 1 ? 's' : ''} per player per day.',
+                                              'Free (₱0.00) timeslots are limited to a maximum of $maxFree hour${maxFree > 1 ? 's' : ''} per booking/day.',
                                             ),
                                             backgroundColor: Colors.orange.shade800,
                                             behavior: SnackBarBehavior.floating,
