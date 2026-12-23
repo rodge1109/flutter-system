@@ -1354,24 +1354,24 @@ class _BookingScreenState extends State<BookingScreen> {
       isNight = (hourNum >= nightStart && hourNum < dayStart);
     }
 
-    // Determine court day rate (e.g. 200 for Aminova, 300 for Red Goose)
+    // Determine court day rate (allow 0 for free slots!)
     double courtDayRate = 200.0;
     if (s.dayPrice != null && s.dayPrice!.isNotEmpty) {
       double? p = double.tryParse(s.dayPrice!.replaceAll(RegExp(r'[^0-9.]'), ''));
-      if (p != null && p > 0) courtDayRate = p;
+      if (p != null && p >= 0) courtDayRate = p;
     } else if (s.price.isNotEmpty) {
       double? p = double.tryParse(s.price.replaceAll(RegExp(r'[^0-9.]'), ''));
-      if (p != null && p > 0) courtDayRate = p;
+      if (p != null && p >= 0) courtDayRate = p;
     }
 
     // Determine court night rate (e.g. 300 for Aminova, 350 for Red Goose)
     double courtNightRate = courtDayRate >= 300.0 ? 350.0 : 300.0;
     if (s.nightPrice != null && s.nightPrice!.isNotEmpty) {
       double? p = double.tryParse(s.nightPrice!.replaceAll(RegExp(r'[^0-9.]'), ''));
-      if (p != null && p > 0) courtNightRate = p;
+      if (p != null && p >= 0) courtNightRate = p;
     } else if (s.basePrice != null && s.basePrice!.isNotEmpty) {
       double? bp = double.tryParse(s.basePrice!.replaceAll(RegExp(r'[^0-9.]'), ''));
-      if (bp != null && bp > 0) courtNightRate = bp;
+      if (bp != null && bp >= 0) courtNightRate = bp;
     }
 
     double courtPrice = isNight ? courtNightRate : courtDayRate;
@@ -1436,18 +1436,18 @@ class _BookingScreenState extends State<BookingScreen> {
           if (isDiscActive && appliesToSelectedDate) {
             if (discPriceRaw != null) {
               double? dp = double.tryParse(discPriceRaw.toString().replaceAll(RegExp(r'[^0-9.]'), ''));
-              if (dp != null && dp > 0) selectedPrice = dp;
+              if (dp != null && dp >= 0) selectedPrice = dp;
             }
             if (selectedPrice == null && vp['price'] != null) {
               double? p = double.tryParse(vp['price'].toString().replaceAll(RegExp(r'[^0-9.]'), ''));
-              if (p != null && p > 0) selectedPrice = p;
+              if (p != null && p >= 0) selectedPrice = p;
             }
           } else {
             // Promo does NOT apply to selected date (e.g. Weekend when promo is Weekdays Only)
             final stdKey = vp['standardPrice'] ?? vp['standard_price'] ?? vp['standardRate'] ?? vp['standard_rate'];
             if (stdKey != null) {
               double? sp = double.tryParse(stdKey.toString().replaceAll(RegExp(r'[^0-9.]'), ''));
-              if (sp != null && sp > 0) selectedPrice = sp;
+              if (sp != null && sp >= 0) selectedPrice = sp;
             }
           }
 
@@ -1457,11 +1457,11 @@ class _BookingScreenState extends State<BookingScreen> {
                 : (vp['day_price'] ?? vp['dayPrice'] ?? vp['day_rate'] ?? vp['standardPrice'] ?? vp['price'] ?? vp['rate']);
             if (priceKey != null) {
               double? p = double.tryParse(priceKey.toString().replaceAll(RegExp(r'[^0-9.]'), ''));
-              if (p != null && p > 0) selectedPrice = p;
+              if (p != null && p >= 0) selectedPrice = p;
             }
           }
 
-          if (selectedPrice != null && selectedPrice > 0) {
+          if (selectedPrice != null && selectedPrice >= 0) {
             basePrice = selectedPrice;
             found = true;
             break;
