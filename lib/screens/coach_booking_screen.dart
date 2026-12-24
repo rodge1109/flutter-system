@@ -42,6 +42,14 @@ class _CoachBookingScreenState extends State<CoachBookingScreen> {
   List<String> _offlineSlots = [];
   bool _isLoadingSlots = false;
 
+  // Student Reviews & Ratings state
+  List<CoachReviewModel> _reviews = [];
+  double _avgRating = 0.0;
+  int _reviewCount = 0;
+  Map<int, int> _ratingDistribution = {5: 0, 4: 0, 3: 0, 2: 0, 1: 0};
+  bool _isLoadingReviews = false;
+  bool _showAllReviews = false;
+
   final Set<String> _selectedTimes = {};
   String _paymentMethod = 'GCASH';
   Uint8List? _receiptBytes;
@@ -100,14 +108,33 @@ class _CoachBookingScreenState extends State<CoachBookingScreen> {
 
     setState(() {
       _coach = resolved;
-      _selectedSession = resolved!.sessionOptions.isNotEmpty ? resolved.sessionOptions.first : null;
+      _avgRating = resolved!.avgRating;
+      _reviewCount = resolved.reviewCount;
+      _selectedSession = resolved.sessionOptions.isNotEmpty ? resolved.sessionOptions.first : null;
       if (resolved.preferredVenues.isNotEmpty) {
         _venueCtrl.text = resolved.preferredVenues.split(',').first.trim();
       }
       _isLoadingCoach = false;
     });
 
-    await _fetchSlotsForDate(_selectedDay);
+    await Future.wait([
+      _fetchSlotsForDate(_selectedDay),
+      _fetchReviews(),
+    ]);
+  }
+
+  Future<void> _fetchReviews() async {
+    if (_coach == null) return;
+    setState(() => _isLoadingReviews = true);
+    final res = await _apiService.fetchCoachReviews(_coach!.id);
+    if (!mounted) return;
+    setState(() {
+      _avgRating = (res['avgRating'] as double?) ?? 0.0;
+      _reviewCount = (res['reviewCount'] as int?) ?? 0;
+      _ratingDistribution = Map<int, int>.from(res['distribution'] as Map? ?? {5: 0, 4: 0, 3: 0, 2: 0, 1: 0});
+      _reviews = List<CoachReviewModel>.from(res['reviews'] as List? ?? []);
+      _isLoadingReviews = false;
+    });
   }
 
   String _formatDate(DateTime d) {
@@ -430,8 +457,14 @@ class _CoachBookingScreenState extends State<CoachBookingScreen> {
                   spacing: 8,
                   runSpacing: 6,
                   children: [
+                    if (_reviewCount > 0)
+                      _infoPill(
+                        Icons.star_rounded,
+                        '${_avgRating.toStringAsFixed(1)} ($_reviewCount review${_reviewCount == 1 ? '' : 's'})',
+                        const Color(0xFFD97706),
+                      ),
                     if (coach.duprRating.isNotEmpty)
-                      _infoPill(Icons.star_rounded, 'DUPR ${coach.duprRating}', Colors.amber.shade800),
+                      _infoPill(Icons.emoji_events_outlined, 'DUPR ${coach.duprRating}', Colors.amber.shade800),
                     if (coach.location.isNotEmpty)
                       _infoPill(Icons.location_on_outlined, coach.location, AppColors.primaryGreen),
                     if (coach.certifications.isNotEmpty)
@@ -713,7 +746,9 @@ class _CoachBookingScreenState extends State<CoachBookingScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 32),
+          const SizedBox(height: 28),
+          _buildReviewsSection(coach),
+          const SizedBox(height: 36),
         ],
       ),
     );
@@ -900,6 +935,639 @@ class _CoachBookingScreenState extends State<CoachBookingScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  // ==================== PROFESSIONAL REVIEWS & RATINGS SECTION ====================
+
+  String _formatReviewDate(DateTime? dt) {
+    if (dt == null) return 'Recent';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final local = dt.toLocal();
+    return '${months[local.month - 1]} ${local.day}, ${local.year}';
+  }
+
+  String _ratingDescriptor(int stars) {
+    switch (stars) {
+      case 1:
+        return 'Needs Improvement';
+      case 2:
+        return 'Fair';
+      case 3:
+        return 'Good';
+      case 4:
+        return 'Great Coach';
+      case 5:
+      default:
+        return 'Outstanding!';
+    }
+  }
+
+  Widget _buildStarRow(double rating, {double size = 15}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(5, (i) {
+        final full = rating >= i + 1;
+        final half = !full && rating >= i + 0.5;
+        return Icon(
+          full ? Icons.star_rounded : (half ? Icons.star_half_rounded : Icons.star_outline_rounded),
+          size: size,
+          color: (full || half) ? const Color(0xFFF59E0B) : Colors.grey.shade300,
+        );
+      }),
+    );
+  }
+
+  Future<void> _showWriteReviewModal(CoachModel coach) async {
+    int selectedStars = 5;
+    final reviewerNameCtrl = TextEditingController(text: _nameCtrl.text);
+    final reviewerEmailCtrl = TextEditingController(text: _emailCtrl.text);
+    final commentCtrl = TextEditingController();
+    bool isSubmittingReview = false;
+    String? formError;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade300,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 20,
+                            backgroundColor: AppColors.primaryGreen.withValues(alpha: 0.12),
+                            backgroundImage: coach.photoUrl.startsWith('http') ? NetworkImage(coach.photoUrl) : null,
+                            child: !coach.photoUrl.startsWith('http')
+                                ? Text(
+                                    coach.fullName.isNotEmpty ? coach.fullName[0].toUpperCase() : 'C',
+                                    style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: AppColors.primaryGreen),
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Rate & Review ${coach.fullName}',
+                                  style: GoogleFonts.poppins(fontWeight: FontWeight.w700, fontSize: 16, color: AppColors.richBlack),
+                                ),
+                                Text(
+                                  'Share your coaching experience with other players',
+                                  style: GoogleFonts.outfit(fontSize: 12, color: Colors.grey.shade600),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, size: 20),
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: List.generate(5, (i) {
+                                final starVal = i + 1;
+                                final active = starVal <= selectedStars;
+                                return GestureDetector(
+                                  onTap: () => setModalState(() => selectedStars = starVal),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                                    child: Icon(
+                                      active ? Icons.star_rounded : Icons.star_outline_rounded,
+                                      size: 38,
+                                      color: active ? const Color(0xFFF59E0B) : Colors.grey.shade400,
+                                    ),
+                                  ),
+                                );
+                              }),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '$selectedStars.0 • ${_ratingDescriptor(selectedStars)}',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFFB45309),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: reviewerNameCtrl,
+                        decoration: InputDecoration(
+                          labelText: 'Your Name *',
+                          prefixIcon: const Icon(Icons.person_outline, size: 18),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: reviewerEmailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(
+                          labelText: 'Your Email (optional — shows Verified Student badge)',
+                          prefixIcon: const Icon(Icons.email_outlined, size: 18),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: commentCtrl,
+                        maxLines: 4,
+                        maxLength: 500,
+                        decoration: InputDecoration(
+                          labelText: 'Your Review *',
+                          hintText: 'How was the coaching style, drills, feedback, and communication?',
+                          alignLabelWithHint: true,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          contentPadding: const EdgeInsets.all(12),
+                        ),
+                      ),
+                      if (formError != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          formError!,
+                          style: GoogleFonts.outfit(fontSize: 12, color: Colors.redAccent, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: Colors.teal.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.teal.shade100),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.verified_user_outlined, size: 16, color: Colors.teal.shade800),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'All reviews are moderated and will appear publicly once approved by the coach.',
+                                style: GoogleFonts.outfit(fontSize: 11, color: Colors.teal.shade900, fontWeight: FontWeight.w500),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: ElevatedButton(
+                          onPressed: isSubmittingReview
+                              ? null
+                              : () async {
+                                  final name = reviewerNameCtrl.text.trim();
+                                  final comment = commentCtrl.text.trim();
+                                  if (name.length < 2) {
+                                    setModalState(() => formError = 'Please enter your name (at least 2 characters).');
+                                    return;
+                                  }
+                                  if (comment.length < 5) {
+                                    setModalState(() => formError = 'Please write at least 5 characters in your review.');
+                                    return;
+                                  }
+                                  setModalState(() {
+                                    formError = null;
+                                    isSubmittingReview = true;
+                                  });
+                                  final res = await _apiService.submitCoachReview(
+                                    coach.id,
+                                    studentName: name,
+                                    studentEmail: reviewerEmailCtrl.text.trim(),
+                                    rating: selectedStars,
+                                    comment: comment,
+                                  );
+                                  if (!ctx.mounted) return;
+                                  if (res['success'] == true) {
+                                    Navigator.pop(ctx);
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            res['message']?.toString() ?? 'Review submitted! It will appear once approved by the coach.',
+                                          ),
+                                          backgroundColor: AppColors.primaryGreen,
+                                          behavior: SnackBarBehavior.floating,
+                                          duration: const Duration(seconds: 4),
+                                        ),
+                                      );
+                                    }
+                                  } else {
+                                    setModalState(() {
+                                      isSubmittingReview = false;
+                                      formError = res['message']?.toString() ?? 'Failed to submit review.';
+                                    });
+                                  }
+                                },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primaryGreen,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          child: isSubmittingReview
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                )
+                              : Text(
+                                  'Submit Review for Approval',
+                                  style: GoogleFonts.poppins(fontWeight: FontWeight.w700, fontSize: 14),
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    reviewerNameCtrl.dispose();
+    reviewerEmailCtrl.dispose();
+    commentCtrl.dispose();
+  }
+
+  Widget _buildReviewsSection(CoachModel coach) {
+    final visibleReviews = _showAllReviews ? _reviews : _reviews.take(3).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Section Header
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.reviews_outlined, size: 20, color: AppColors.deepTeal),
+                const SizedBox(width: 8),
+                Text(
+                  'Student Reviews',
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w700, fontSize: 16, color: AppColors.richBlack),
+                ),
+              ],
+            ),
+            ElevatedButton.icon(
+              onPressed: () => _showWriteReviewModal(coach),
+              icon: const Icon(Icons.rate_review_outlined, size: 15),
+              label: const Text('Write a Review', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.deepTeal,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Rating Summary Overview Card
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: AppColors.softWhite,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.grey.shade200),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              // Left Big Score
+              SizedBox(
+                width: 108,
+                child: Column(
+                  children: [
+                    Text(
+                      _reviewCount > 0 ? _avgRating.toStringAsFixed(1) : '—',
+                      style: GoogleFonts.poppins(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w800,
+                        height: 1.0,
+                        color: AppColors.richBlack,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _buildStarRow(_avgRating, size: 16),
+                    const SizedBox(height: 6),
+                    Text(
+                      _reviewCount > 0
+                          ? '$_reviewCount review${_reviewCount == 1 ? '' : 's'}'
+                          : 'No reviews yet',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.outfit(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                height: 82,
+                width: 1,
+                color: Colors.grey.shade200,
+                margin: const EdgeInsets.symmetric(horizontal: 14),
+              ),
+              // Right Star Breakdown Bars (5 -> 1)
+              Expanded(
+                child: Column(
+                  children: [5, 4, 3, 2, 1].map((star) {
+                    final count = _ratingDistribution[star] ?? 0;
+                    final pct = _reviewCount > 0 ? (count / _reviewCount) : 0.0;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2.5),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 12,
+                            child: Text(
+                              '$star',
+                              style: GoogleFonts.outfit(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.richBlack),
+                            ),
+                          ),
+                          const Icon(Icons.star_rounded, size: 12, color: Color(0xFFF59E0B)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: pct,
+                                minHeight: 7,
+                                backgroundColor: Colors.grey.shade200,
+                                valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFF59E0B)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 22,
+                            child: Text(
+                              '$count',
+                              textAlign: TextAlign.right,
+                              style: GoogleFonts.outfit(fontSize: 11, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Approved Reviews List / Empty State
+        if (_isLoadingReviews)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Center(child: CircularProgressIndicator(color: AppColors.primaryGreen, strokeWidth: 2.5)),
+          )
+        else if (_reviews.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 18),
+            decoration: BoxDecoration(
+              color: AppColors.softWhite,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryGreen.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.chat_bubble_outline_rounded, color: AppColors.primaryGreen, size: 22),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Be the first to review ${coach.fullName}',
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w700, fontSize: 14, color: AppColors.richBlack),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Trained with this coach? Share your rating and feedback to help fellow players.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.outfit(fontSize: 12, color: Colors.grey.shade600, height: 1.4),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          ...visibleReviews.map((r) => _buildReviewCard(r, coach.fullName)),
+          if (_reviews.length > 3)
+            Center(
+              child: TextButton.icon(
+                onPressed: () => setState(() => _showAllReviews = !_showAllReviews),
+                icon: Icon(_showAllReviews ? Icons.expand_less : Icons.expand_more, size: 18),
+                label: Text(
+                  _showAllReviews ? 'Show fewer reviews' : 'View all ${_reviews.length} reviews',
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+                style: TextButton.styleFrom(foregroundColor: AppColors.deepTeal),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildReviewCard(CoachReviewModel review, String coachName) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: AppColors.softWhite,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.025),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: AppColors.deepTeal.withValues(alpha: 0.12),
+                child: Text(
+                  review.studentName.isNotEmpty ? review.studentName[0].toUpperCase() : 'S',
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: AppColors.deepTeal,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            review.studentName,
+                            style: GoogleFonts.poppins(fontWeight: FontWeight.w700, fontSize: 13, color: AppColors.richBlack),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (review.isVerifiedStudent) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.green.shade50,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: Colors.green.shade200),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.verified_rounded, size: 11, color: Colors.green.shade700),
+                                const SizedBox(width: 3),
+                                Text(
+                                  'Verified',
+                                  style: GoogleFonts.outfit(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.green.shade800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        _buildStarRow(review.rating.toDouble(), size: 14),
+                        const SizedBox(width: 8),
+                        Text(
+                          _formatReviewDate(review.createdAt),
+                          style: GoogleFonts.outfit(fontSize: 11, color: Colors.grey.shade500),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            review.comment,
+            style: GoogleFonts.outfit(
+              fontSize: 13,
+              color: Colors.grey.shade800,
+              height: 1.5,
+            ),
+          ),
+          if (review.coachReply.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              decoration: BoxDecoration(
+                color: AppColors.primaryGreen.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(12),
+                border: Border(
+                  left: BorderSide(color: AppColors.primaryGreen, width: 3),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Reply from $coachName',
+                    style: GoogleFonts.poppins(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryGreen,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    review.coachReply,
+                    style: GoogleFonts.outfit(fontSize: 12, color: Colors.grey.shade800, height: 1.45),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

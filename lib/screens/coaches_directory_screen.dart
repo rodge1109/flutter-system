@@ -392,12 +392,28 @@ class _CoachesDirectoryScreenState extends State<CoachesDirectoryScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (coach.location.isNotEmpty || coach.duprRating.isNotEmpty) ...[
+                        if (coach.reviewCount > 0 || coach.location.isNotEmpty || coach.duprRating.isNotEmpty) ...[
                           const SizedBox(height: 4),
                           Wrap(
                             spacing: 8,
                             runSpacing: 4,
                             children: [
+                              if (coach.reviewCount > 0)
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.star_rounded, size: 14, color: Color(0xFFF59E0B)),
+                                    const SizedBox(width: 2),
+                                    Text(
+                                      '${coach.avgRating.toStringAsFixed(1)} (${coach.reviewCount})',
+                                      style: GoogleFonts.outfit(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.richBlack,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               if (coach.location.isNotEmpty)
                                 Row(
                                   mainAxisSize: MainAxisSize.min,

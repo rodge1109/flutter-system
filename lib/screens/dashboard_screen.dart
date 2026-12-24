@@ -5354,6 +5354,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                   ),
+                if (coach.reviewCount > 0)
+                  Positioned(
+                    bottom: 8,
+                    left: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.star_rounded, size: 12, color: Color(0xFFF59E0B)),
+                          const SizedBox(width: 2),
+                          Text(
+                            '${coach.avgRating.toStringAsFixed(1)} (${coach.reviewCount})',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.richBlack,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (coach.duprRating.isNotEmpty)
                   Positioned(
                     top: 8,

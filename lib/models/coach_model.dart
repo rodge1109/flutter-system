@@ -63,6 +63,8 @@ class CoachModel {
   final bool active;
   final int totalBookings;
   final double totalFeeEarned;
+  final double avgRating;
+  final int reviewCount;
 
   CoachModel({
     required this.id,
@@ -93,6 +95,8 @@ class CoachModel {
     this.active = true,
     this.totalBookings = 0,
     this.totalFeeEarned = 0.0,
+    this.avgRating = 0.0,
+    this.reviewCount = 0,
   });
 
   double get lowestRate {
@@ -164,6 +168,53 @@ class CoachModel {
       active: j['active'] == null ? true : (j['active'] == true || j['active'] == 1),
       totalBookings: int.tryParse((j['total_bookings'] ?? '0').toString()) ?? 0,
       totalFeeEarned: double.tryParse((j['total_fee_earned'] ?? '0').toString()) ?? 0.0,
+      avgRating: double.tryParse((j['avg_rating'] ?? j['avgRating'] ?? '0').toString()) ?? 0.0,
+      reviewCount: int.tryParse((j['review_count'] ?? j['reviewCount'] ?? '0').toString()) ?? 0,
+    );
+  }
+}
+
+class CoachReviewModel {
+  final int id;
+  final int coachId;
+  final String studentName;
+  final String studentEmail;
+  final int rating;
+  final String comment;
+  final bool isVerifiedStudent;
+  final String status; // 'pending', 'approved', 'rejected'
+  final String coachReply;
+  final DateTime? createdAt;
+
+  CoachReviewModel({
+    required this.id,
+    required this.coachId,
+    required this.studentName,
+    this.studentEmail = '',
+    required this.rating,
+    required this.comment,
+    this.isVerifiedStudent = false,
+    this.status = 'pending',
+    this.coachReply = '',
+    this.createdAt,
+  });
+
+  factory CoachReviewModel.fromJson(Map<String, dynamic> j) {
+    DateTime? parsedDate;
+    if (j['created_at'] != null) {
+      parsedDate = DateTime.tryParse(j['created_at'].toString());
+    }
+    return CoachReviewModel(
+      id: int.tryParse((j['id'] ?? '0').toString()) ?? 0,
+      coachId: int.tryParse((j['coach_id'] ?? j['coachId'] ?? '0').toString()) ?? 0,
+      studentName: (j['student_name'] ?? j['studentName'] ?? 'Student').toString(),
+      studentEmail: (j['student_email'] ?? j['studentEmail'] ?? '').toString(),
+      rating: (int.tryParse((j['rating'] ?? '5').toString()) ?? 5).clamp(1, 5),
+      comment: (j['comment'] ?? '').toString(),
+      isVerifiedStudent: j['is_verified_student'] == true || j['is_verified_student'] == 1 || j['isVerifiedStudent'] == true,
+      status: (j['status'] ?? 'pending').toString().toLowerCase(),
+      coachReply: (j['coach_reply'] ?? j['coachReply'] ?? '').toString(),
+      createdAt: parsedDate,
     );
   }
 }

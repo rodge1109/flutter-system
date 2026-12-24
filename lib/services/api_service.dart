@@ -2639,5 +2639,121 @@ class ApiService {
       return {'success': false, 'message': 'Connection error: $e'};
     }
   }
+
+  // ==================== COACH REVIEWS & RATINGS ====================
+
+  Future<Map<String, dynamic>> fetchCoachReviews(int coachId) async {
+    try {
+      final t = DateTime.now().millisecondsSinceEpoch;
+      final response = await http
+          .get(Uri.parse('$baseUrl/coaches/$coachId/reviews?t=$t'))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true) {
+          final reviews = (data['reviews'] as List? ?? [])
+              .map((e) => CoachReviewModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          final rawDist = data['distribution'] is Map ? Map<String, dynamic>.from(data['distribution']) : {};
+          final dist = <int, int>{
+            5: int.tryParse((rawDist['5'] ?? '0').toString()) ?? 0,
+            4: int.tryParse((rawDist['4'] ?? '0').toString()) ?? 0,
+            3: int.tryParse((rawDist['3'] ?? '0').toString()) ?? 0,
+            2: int.tryParse((rawDist['2'] ?? '0').toString()) ?? 0,
+            1: int.tryParse((rawDist['1'] ?? '0').toString()) ?? 0,
+          };
+          return {
+            'avgRating': double.tryParse((data['avgRating'] ?? '0').toString()) ?? 0.0,
+            'reviewCount': int.tryParse((data['reviewCount'] ?? reviews.length).toString()) ?? reviews.length,
+            'distribution': dist,
+            'reviews': reviews,
+          };
+        }
+      }
+    } catch (e) {
+      print('Error fetching coach reviews: $e');
+    }
+    return {
+      'avgRating': 0.0,
+      'reviewCount': 0,
+      'distribution': <int, int>{5: 0, 4: 0, 3: 0, 2: 0, 1: 0},
+      'reviews': <CoachReviewModel>[],
+    };
+  }
+
+  Future<Map<String, dynamic>> submitCoachReview(
+    int coachId, {
+    required String studentName,
+    String studentEmail = '',
+    required int rating,
+    required String comment,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/coaches/$coachId/reviews'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({
+              'studentName': studentName.trim(),
+              'studentEmail': studentEmail.trim(),
+              'rating': rating,
+              'comment': comment.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      return Map<String, dynamic>.from(json.decode(response.body));
+    } catch (e) {
+      return {'success': false, 'message': 'Connection error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchCoachReviewsForManage(int coachId) async {
+    try {
+      final t = DateTime.now().millisecondsSinceEpoch;
+      final response = await http
+          .get(Uri.parse('$baseUrl/coaches/$coachId/reviews/manage?t=$t'))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true) {
+          final reviews = (data['reviews'] as List? ?? [])
+              .map((e) => CoachReviewModel.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          return {
+            'pendingCount': int.tryParse((data['pendingCount'] ?? '0').toString()) ?? 0,
+            'approvedCount': int.tryParse((data['approvedCount'] ?? '0').toString()) ?? 0,
+            'avgRating': double.tryParse((data['avgRating'] ?? '0').toString()) ?? 0.0,
+            'reviews': reviews,
+          };
+        }
+      }
+    } catch (e) {
+      print('Error fetching coach manage reviews: $e');
+    }
+    return {'pendingCount': 0, 'approvedCount': 0, 'avgRating': 0.0, 'reviews': <CoachReviewModel>[]};
+  }
+
+  Future<Map<String, dynamic>> updateCoachReviewStatus(
+    int reviewId, {
+    String? status,
+    String? coachReply,
+  }) async {
+    try {
+      final body = <String, dynamic>{};
+      if (status != null) body['status'] = status;
+      if (coachReply != null) body['coachReply'] = coachReply;
+
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/coach-reviews/$reviewId/status'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode(body),
+          )
+          .timeout(const Duration(seconds: 15));
+      return Map<String, dynamic>.from(json.decode(response.body));
+    } catch (e) {
+      return {'success': false, 'message': 'Connection error: $e'};
+    }
+  }
 }
 

@@ -24,9 +24,12 @@ class _CoachDashboardScreenState extends State<CoachDashboardScreen> {
   CoachModel? _coach;
   String _userEmail = '';
   bool _isLoading = true;
-  int _tabIndex = 0; // 0 = Bookings, 1 = Schedule (Multi-Select)
+  int _tabIndex = 0; // 0 = Bookings, 1 = Schedule (Multi-Select), 2 = Reviews Moderation
 
   List<dynamic> _bookings = [];
+  List<CoachReviewModel> _reviews = [];
+  int _pendingReviewsCount = 0;
+  String _reviewFilter = 'ALL'; // 'ALL', 'pending', 'approved', 'rejected'
   DateTime _focusedDay = DateTime.now();
   DateTime _selectedDay = DateTime.now();
   List<String> _availableSlots = [];
@@ -69,7 +72,14 @@ class _CoachDashboardScreenState extends State<CoachDashboardScreen> {
     }
 
     if (_coach != null) {
-      _bookings = await _apiService.fetchCoachBookings(_coach!.id);
+      final results = await Future.wait([
+        _apiService.fetchCoachBookings(_coach!.id),
+        _apiService.fetchCoachReviewsForManage(_coach!.id),
+      ]);
+      _bookings = results[0] as List<dynamic>;
+      final revData = results[1] as Map<String, dynamic>;
+      _reviews = List<CoachReviewModel>.from(revData['reviews'] as List? ?? []);
+      _pendingReviewsCount = (revData['pendingCount'] as int?) ?? 0;
       await _fetchSlotsForDate(_selectedDay);
     }
 
@@ -305,8 +315,15 @@ class _CoachDashboardScreenState extends State<CoachDashboardScreen> {
                 Row(
                   children: [
                     _tabChip('Bookings (${realBookings.length})', _tabIndex == 0, () => setState(() => _tabIndex = 0)),
-                    const SizedBox(width: 8),
-                    _tabChip('Manage Schedule', _tabIndex == 1, () => setState(() => _tabIndex = 1)),
+                    const SizedBox(width: 6),
+                    _tabChip('Schedule', _tabIndex == 1, () => setState(() => _tabIndex = 1)),
+                    const SizedBox(width: 6),
+                    _tabChip(
+                      _pendingReviewsCount > 0 ? 'Reviews ($_pendingReviewsCount new)' : 'Reviews (${_reviews.length})',
+                      _tabIndex == 2,
+                      () => setState(() => _tabIndex = 2),
+                      highlightBadge: _pendingReviewsCount > 0 && _tabIndex != 2,
+                    ),
                   ],
                 ),
               ],
@@ -314,30 +331,39 @@ class _CoachDashboardScreenState extends State<CoachDashboardScreen> {
           ),
 
           Expanded(
-            child: _tabIndex == 0 ? _buildBookingsList(realBookings) : _buildScheduleTab(),
+            child: _tabIndex == 0
+                ? _buildBookingsList(realBookings)
+                : (_tabIndex == 1 ? _buildScheduleTab() : _buildReviewsModerationTab()),
           ),
         ],
       ),
     );
   }
 
-  Widget _tabChip(String label, bool active, VoidCallback onTap) {
+  Widget _tabChip(String label, bool active, VoidCallback onTap, {bool highlightBadge = false}) {
     return Expanded(
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
           decoration: BoxDecoration(
-            color: active ? AppColors.primaryGreen : Colors.grey.shade100,
+            color: active
+                ? AppColors.primaryGreen
+                : (highlightBadge ? Colors.amber.shade50 : Colors.grey.shade100),
             borderRadius: BorderRadius.circular(10),
+            border: highlightBadge ? Border.all(color: Colors.amber.shade400) : null,
           ),
           alignment: Alignment.center,
           child: Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: GoogleFonts.outfit(
               fontWeight: FontWeight.bold,
-              fontSize: 12,
-              color: active ? Colors.white : AppColors.richBlack,
+              fontSize: 11.5,
+              color: active
+                  ? Colors.white
+                  : (highlightBadge ? Colors.amber.shade900 : AppColors.richBlack),
             ),
           ),
         ),
@@ -650,6 +676,322 @@ class _CoachDashboardScreenState extends State<CoachDashboardScreen> {
               ],
             ),
           ),
+      ],
+    );
+  }
+
+  // ==================== COACH REVIEWS MODERATION TAB ====================
+
+  Future<void> _updateReview(CoachReviewModel review, {String? status, String? coachReply, String? feedback}) async {
+    final res = await _apiService.updateCoachReviewStatus(
+      review.id,
+      status: status,
+      coachReply: coachReply,
+    );
+    if (!mounted) return;
+    if (res['success'] == true) {
+      final revData = await _apiService.fetchCoachReviewsForManage(_coach!.id);
+      if (mounted) {
+        setState(() {
+          _reviews = List<CoachReviewModel>.from(revData['reviews'] as List? ?? []);
+          _pendingReviewsCount = (revData['pendingCount'] as int?) ?? 0;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(feedback ?? 'Review updated.'),
+            backgroundColor: AppColors.primaryGreen,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['message']?.toString() ?? 'Failed to update review.'),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _showReplyDialog(CoachReviewModel review) async {
+    final replyCtrl = TextEditingController(text: review.coachReply);
+    final savedReply = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          'Reply to ${review.studentName}',
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w700, fontSize: 16),
+        ),
+        content: TextField(
+          controller: replyCtrl,
+          maxLines: 4,
+          maxLength: 400,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: 'Thank your student or add a public note...',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, replyCtrl.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryGreen,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Save Reply'),
+          ),
+        ],
+      ),
+    );
+    replyCtrl.dispose();
+    if (savedReply != null) {
+      await _updateReview(
+        review,
+        coachReply: savedReply,
+        feedback: savedReply.isEmpty ? 'Coach reply removed.' : 'Coach reply saved!',
+      );
+    }
+  }
+
+  String _formatReviewDate(DateTime? dt) {
+    if (dt == null) return 'Recent';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final local = dt.toLocal();
+    return '${months[local.month - 1]} ${local.day}, ${local.year}';
+  }
+
+  Widget _buildReviewsModerationTab() {
+    final filtered = _reviews.where((r) {
+      if (_reviewFilter == 'ALL') return true;
+      return r.status == _reviewFilter;
+    }).toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final item in [
+                  ('ALL', 'All (${_reviews.length})'),
+                  ('pending', 'Pending ($_pendingReviewsCount)'),
+                  ('approved', 'Approved (${_reviews.where((r) => r.status == 'approved').length})'),
+                  ('rejected', 'Hidden (${_reviews.where((r) => r.status == 'rejected').length})'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(item.$2),
+                      selected: _reviewFilter == item.$1,
+                      selectedColor: AppColors.primaryGreen,
+                      labelStyle: TextStyle(
+                        color: _reviewFilter == item.$1 ? Colors.white : AppColors.richBlack,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11.5,
+                      ),
+                      onSelected: (_) => setState(() => _reviewFilter = item.$1),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.reviews_outlined, size: 42, color: Colors.grey.shade400),
+                        const SizedBox(height: 8),
+                        Text(
+                          _reviewFilter == 'pending'
+                              ? 'No pending student reviews to approve.'
+                              : 'No reviews in this category yet.',
+                          style: GoogleFonts.outfit(color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _loadAll,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, idx) {
+                      final r = filtered[idx];
+                      final isPending = r.status == 'pending';
+                      final isApproved = r.status == 'approved';
+                      final statusColor = isApproved
+                          ? AppColors.primaryGreen
+                          : (isPending ? Colors.amber.shade800 : Colors.redAccent);
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.softWhite,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isPending ? Colors.amber.shade400 : Colors.grey.shade200,
+                            width: isPending ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 17,
+                                  backgroundColor: AppColors.deepTeal.withValues(alpha: 0.12),
+                                  child: Text(
+                                    r.studentName.isNotEmpty ? r.studentName[0].toUpperCase() : 'S',
+                                    style: GoogleFonts.poppins(fontWeight: FontWeight.w700, color: AppColors.deepTeal),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              r.studentName,
+                                              style: GoogleFonts.poppins(fontWeight: FontWeight.w700, fontSize: 13),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          if (r.isVerifiedStudent) ...[
+                                            const SizedBox(width: 5),
+                                            Icon(Icons.verified_rounded, size: 14, color: Colors.green.shade700),
+                                          ],
+                                        ],
+                                      ),
+                                      Row(
+                                        children: [
+                                          ...List.generate(
+                                            5,
+                                            (i) => Icon(
+                                              i < r.rating ? Icons.star_rounded : Icons.star_outline_rounded,
+                                              size: 14,
+                                              color: i < r.rating ? const Color(0xFFF59E0B) : Colors.grey.shade300,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            _formatReviewDate(r.createdAt),
+                                            style: GoogleFonts.outfit(fontSize: 11, color: Colors.grey.shade500),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: statusColor.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    r.status == 'rejected' ? 'HIDDEN' : r.status.toUpperCase(),
+                                    style: GoogleFonts.outfit(fontSize: 10, fontWeight: FontWeight.bold, color: statusColor),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              r.comment,
+                              style: GoogleFonts.outfit(fontSize: 13, color: Colors.grey.shade800, height: 1.45),
+                            ),
+                            if (r.coachReply.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryGreen.withValues(alpha: 0.06),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border(left: BorderSide(color: AppColors.primaryGreen, width: 3)),
+                                ),
+                                child: Text(
+                                  'Your reply: ${r.coachReply}',
+                                  style: GoogleFonts.outfit(fontSize: 12, color: Colors.grey.shade800),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                if (!isApproved)
+                                  ElevatedButton.icon(
+                                    onPressed: () => _updateReview(
+                                      r,
+                                      status: 'approved',
+                                      feedback: 'Review approved and published on your coach page!',
+                                    ),
+                                    icon: const Icon(Icons.check_circle_outline, size: 15),
+                                    label: const Text('Approve & Publish', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.primaryGreen,
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    ),
+                                  ),
+                                if (r.status != 'rejected')
+                                  OutlinedButton.icon(
+                                    onPressed: () => _updateReview(
+                                      r,
+                                      status: 'rejected',
+                                      feedback: 'Review hidden from public page.',
+                                    ),
+                                    icon: const Icon(Icons.visibility_off_outlined, size: 15),
+                                    label: Text(isPending ? 'Decline' : 'Hide', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.redAccent,
+                                      side: const BorderSide(color: Colors.redAccent),
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    ),
+                                  ),
+                                OutlinedButton.icon(
+                                  onPressed: () => _showReplyDialog(r),
+                                  icon: const Icon(Icons.reply_rounded, size: 15),
+                                  label: Text(r.coachReply.isEmpty ? 'Reply' : 'Edit Reply', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.deepTeal,
+                                    side: const BorderSide(color: AppColors.deepTeal),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+        ),
       ],
     );
   }
